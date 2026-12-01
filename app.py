@@ -160,34 +160,38 @@ with st.sidebar:
                 st.rerun()
 
 
-# ---------------- Research a company ----------------
+# ---------------- Research companies (main page, top) ----------------
 BACKEND_LABELS = {"claude_code": "Claude subscription (free)", "api": "Anthropic API (paid)"}
-with st.sidebar:
-    st.header("Research a company")
-    if READONLY:
-        st.caption("Research is disabled in this hosted demo. Browse the accounts already researched.")
-    else:
+if READONLY:
+    st.info("This is a read-only demo: research is turned off. Browse the accounts below, or try "
+            "different signals in the **Buying signals** tab.")
+else:
+    with st.container(border=True):
+        st.markdown("#### 🔎 Research companies")
         with st.form("research"):
-            company = st.text_input("Company name", placeholder="e.g. Plaid")
+            c1, c2 = st.columns([3, 2])
+            names = c1.text_area("Companies to research (one per line or comma-separated)", height=100,
+                                 placeholder="Plaid\nRamp\nNotion")
             backends = available_backends()
-            backend = st.radio("Run on", backends, index=backends.index(default_backend()),
+            backend = c2.radio("Run on", backends, index=backends.index(default_backend()),
                                format_func=lambda b: BACKEND_LABELS.get(b, b))
+            deep = c2.checkbox("Dig deeper (slower; for small or low-profile companies)")
             go = st.form_submit_button("Research", type="primary")
-        if go and company.strip():
-            with st.status(f"Researching {company}...", expanded=True) as status:
+        st.caption("About 1 minute per company (2-3 with Dig deeper). Results appear in the Accounts tab below.")
+        todo = [n.strip() for n in names.replace(",", "\n").splitlines() if n.strip()] if go else []
+        for n, company in enumerate(todo, 1):
+            with st.status(f"({n}/{len(todo)}) Researching {company}...", expanded=len(todo) == 1) as status:
                 try:
-                    _, rec, _, sc, stt = research_and_save(
-                        company.strip(), cfg, TARGET, backend=backend, progress=st.write
-                    )
-                    status.update(label=f"{rec.company}: {sc.score}/100, Tier {sc.tier} "
-                                        f"({stt.seconds:.0f}s)", state="complete")
+                    _, rec, _, sc, stt = research_and_save(company, cfg, TARGET, backend=backend,
+                                                           progress=st.write, depth="deep" if deep else "standard")
+                    status.update(label=f"{rec.company}: {sc.score}/100, Tier {sc.tier} ({stt.seconds:.0f}s)",
+                                  state="complete", expanded=False)
                     st.session_state["pick"] = rec.company
                 except Exception as e:  # show any failure in the UI rather than crashing
-                    status.update(label="Research failed", state="error")
+                    status.update(label=f"{company}: research failed", state="error")
                     st.error(str(e))
-            if st.session_state.get("pick"):
-                st.success("Saved. Open the Account detail tab.")
-        st.caption("Takes about 1 minute. Results are saved and appear in the tabs.")
+        if todo:
+            st.success("Done. See the **Accounts** tab, or **Account detail** for evidence and outreach.")
 
 # ---------------- Buying signals editor ----------------
 def _label(key: str) -> str:
@@ -326,7 +330,8 @@ def signals_editor(accounts: list[dict]) -> None:
         c2.button("Discard changes", key=f"{pfx}reset", on_click=_reset)
         saved = st.session_state.pop("sig_saved", None)
         if saved is not None:
-            st.success("Saved. Stored accounts were re-scored with the new signals." if saved else "Saved.")
+            st.success("Saved. Stored accounts were re-scored with the new signals." if saved else
+                       "Saved. Next: enter companies in **Research companies** at the top of the page.")
 
 
 rows = db.latest_accounts(TARGET)
@@ -341,7 +346,7 @@ for r in rows:
     })
 
 if not accounts:
-    st.info("No accounts yet. Set your buying signals below, then use **Research a company** in the sidebar.")
+    st.info("No accounts yet. Check your buying signals below, then enter companies in **Research companies** above.")
     signals_editor(accounts)
     st.stop()
 
