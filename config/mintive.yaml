@@ -1,0 +1,134 @@
+# AgentSignal target config: Mintive
+# Everything company-specific lives here. Swap this file to point the engine at another company.
+
+company:
+  name: Mintive
+  formerly: MintMCP
+  one_liner: >
+    Infrastructure to put agents to work safely. MCP gateway that scopes agent access
+    to exactly what a task needs and captures data flows + audit logs for security teams.
+  roadmap: [connectors, monitoring, sandboxing, long-running agents, memory]
+  # Known customers (from JD + press). Used as lookalike anchors AND as exclusions.
+  existing_customers: [Coursera, Arlo, Braze, Ro, Stability AI]
+
+# Who we are looking for
+icp:
+  firmographics:
+    min_employees: 200          # needs a security/platform team to buy governance
+    max_employees: 20000
+    industries_priority:        # regulated or data-heavy = governance pain shows up sooner
+      - fintech
+      - healthtech
+      - edtech
+      - b2b saas / martech
+      - consumer tech with large data platforms
+  hard_disqualifiers:
+    - existing Mintive customer
+    - builds a competing agent gateway / agent identity product
+    - fewer than 50 employees
+
+# Buying signals. A signal only counts if the research agent attaches:
+#   source_url, published_date, and a verbatim quote that supports it.
+signals:
+  agents_in_production:
+    weight: 25
+    why: Governance becomes urgent once agents act on real systems, not demos.
+    examples:
+      - eng blog / talk describing internal agents running in production
+      - agents running in Slack/Teams handling real workflows
+      - job post mentions operating or scaling internal agents
+    does_not_count:
+      - a customer-facing chatbot or HR/recruiting assistant bought from a vendor
+      - pilots, demos or announcements with no evidence of agents acting on internal systems
+  sensitive_system_access:
+    weight: 20
+    why: Mintive's core pitch is scoping access to Slack, GitHub, Jira, Snowflake, internal DBs, prod.
+    examples:
+      - agents or MCP servers connected to Snowflake / Jira / GitHub / Slack / internal databases
+      - agents using employee tokens or service accounts with broad permissions
+  mcp_activity:
+    weight: 20
+    why: Direct evidence they are building on the protocol the gateway governs.
+    examples:
+      - job post requiring MCP experience
+      - public GitHub repos with MCP servers
+      - eng blog about building or deploying MCP servers
+  security_governance_pressure:
+    weight: 15
+    why: Security/IT is the blocker (and often the budget) for agent rollout.
+    examples:
+      - hiring AI security / AI governance / IAM roles
+      - published AI usage policy, SOC 2 / HIPAA / PCI obligations mentioned alongside AI
+    does_not_count:
+      - generic security/AppSec job posts that don't mention AI, agents or LLMs
+  enterprise_ai_rollout:
+    weight: 10
+    why: Company-wide Claude/ChatGPT/Codex rollout means many agents touching internal tools soon.
+    examples:
+      - announced Claude Enterprise / ChatGPT Enterprise / Codex rollout
+      - announcements that every employee uses agents
+  recency:
+    weight: 10
+    why: Fresh signals = active project = better timing.
+    rule: full points if strongest signal is < 90 days old, half if < 180 days, else 0
+
+# Negative signals subtract points. Learned from the Ramp test: a company with heavy agent
+# adoption may have already BUILT its own governed access layer, making it a weaker buyer.
+negative_signals:
+  builds_in_house_governance:
+    penalty: 20
+    why: They already built a CENTRALIZED governance layer for agent access in-house (build vs. buy is settled).
+    examples:
+      - internal platform that centrally controls which MCP servers / tools agents may use, with SSO and per-agent permissions
+      - eng blog describing their own company-wide agent permission, allow-list or audit-log system
+    does_not_count:
+      - building agents, bots, or an internal agent platform (that is a POSITIVE signal)
+      - shipping MCP servers or AI features as part of their own product
+      - a single team's tool or Slackbot without company-wide access control
+
+# Explicitly NOT scored (too broad, per the plan): raised funding, "uses AI", generic AI hiring.
+
+tiers:
+  A: 70   # >= 70: ABM plan + outreach drafts
+  B: 45   # 45-69: nurture / retargeting audience only
+  # < 45: C, no action
+
+# Quality gate (the "AI sharpens vs. produces noise" judgment the JD asks for)
+quality_gate:
+  min_sourced_signals_for_outreach: 2
+  max_signal_age_days: 365
+  rule: >
+    No outreach copy is generated for an account unless it has at least 2 sourced signals.
+    Copy must reference a specific, verifiable fact about the account.
+
+# Buyer personas. Channel lists are HYPOTHESES to validate during research
+# (JD: "where platform, IT, security, and AI buyers actually show up").
+personas:
+  platform_engineering:
+    titles: [VP Engineering, Head of Platform, Staff/Principal Platform Engineer]
+    pain: Every team wires agents to internal tools differently; no central control.
+    angle: One governed gateway instead of building auth/audit plumbing per agent.
+    channels_hypothesis: [LinkedIn, X, Hacker News, GitHub, in-person meetups]
+  security:
+    titles: [CISO, Head of Security, Security Engineering Lead, IAM Lead]
+    pain: Agents inherit a human's full token permissions; no audit trail of what they did.
+    angle: Least-privilege access per agent + audit logs security can actually review.
+    channels_hypothesis: [LinkedIn, security conferences, peer communities, Reddit r/netsec-adjacent]
+  ai_platform:
+    titles: [Head of AI, AI Platform Lead, Director of ML Engineering]
+    pain: Agent projects stall in security review before reaching production.
+    angle: Get agents to production faster by pre-solving the security review.
+    channels_hypothesis: [X, LinkedIn, AI eng newsletters/podcasts, in-person AI events]
+  it:
+    titles: [CIO, Head of IT, IT Systems Lead]
+    pain: Shadow AI tools and fragmented integrations across the company.
+    angle: Central place to approve, provision and monitor agent connections.
+    channels_hypothesis: [LinkedIn, IT communities, Reddit r/sysadmin]
+
+# Outputs per Tier-A account (multi-channel ABM per the JD)
+abm_outputs:
+  - primary + secondary persona with reasoning
+  - 3-step email sequence (signal-specific opener)
+  - LinkedIn connection note + follow-up
+  - retargeting: include domain in LinkedIn matched-audience CSV
+  - one technical content asset recommendation
