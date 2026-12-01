@@ -91,7 +91,9 @@ def score_account(
         tier=tier,
         breakdown=breakdown,
         sourced_signals=sourced,
-        passes_quality_gate=(not dq) and sourced >= gate["min_sourced_signals_for_outreach"],
+        # Outreach needs enough independent evidence AND a score worth acting on (tier B or better).
+        passes_quality_gate=(not dq) and sourced >= gate["min_sourced_signals_for_outreach"]
+        and score >= tiers["B"],
         disqualified_reason=dq,
         possible_competitor=is_competitor and not listed,
         newest_signal_date=newest.isoformat() if newest else None,
