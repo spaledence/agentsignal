@@ -15,6 +15,8 @@ def research_and_save(company: str, cfg: dict, target: str, backend: str | None 
         is_existing_customer=record.is_existing_customer,
         is_competitor=record.is_competitor,
         employee_estimate=record.employee_estimate,
+        company=record.company,
+        domain=record.domain,
     )
     row_id = db.save(target, record, evidence, score, stats, notes)
     return row_id, record, evidence, score, stats

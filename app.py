@@ -9,7 +9,7 @@ import os
 import streamlit as st
 
 from agentsignal import db
-from agentsignal.abm import get_plan
+from agentsignal.abm import export_retargeting, generate_for_row, get_plan
 from agentsignal.config import load_config
 from agentsignal.pipeline import research_and_save
 from agentsignal.research import available_backends, default_backend
@@ -98,6 +98,12 @@ with tab_accounts:
         })
     st.dataframe(table, hide_index=True, width="stretch")
 
+    csv_path = export_retargeting(TARGET)
+    if csv_path:
+        with open(csv_path, "rb") as f:
+            st.download_button("Download retargeting audience (CSV for LinkedIn matched audiences)",
+                               f.read(), file_name=os.path.basename(csv_path), mime="text/csv")
+
 # ---------------- Detail ----------------
 with tab_detail:
     names = [a["record"]["company"] for a in accounts]
@@ -112,6 +118,9 @@ with tab_detail:
         st.subheader(f"{rec['company']}  ·  {s['score']}/100  ·  Tier {s['tier']}")
         if s.get("disqualified_reason"):
             st.error(f"Disqualified: {s['disqualified_reason']}")
+        if s.get("possible_competitor"):
+            st.warning("The model flagged this as a possible competitor. If it is, add it to "
+                       "`icp.competitors` in the config and run `python -m agentsignal.rescore`.")
         st.write(rec["summary"])
         meta = [rec.get("domain"), rec.get("industry"),
                 f"~{rec['employee_estimate']:,} employees" if rec.get("employee_estimate") else None]
@@ -159,9 +168,17 @@ with tab_detail:
         st.markdown("#### ABM plan")
         if not s["passes_quality_gate"]:
             st.caption("No plan: quality gate not met (fewer than 2 sourced signals or disqualified).")
-        elif not plan:
-            st.caption(f"No plan yet. Run: `python -m agentsignal.abm \"{rec['company']}\"`")
-        else:
+        elif not READONLY and st.button("Regenerate ABM plan" if plan else "Generate ABM plan",
+                                        key=f"abm-{row['id']}", type="secondary" if plan else "primary"):
+            with st.spinner("Writing the plan (about 1 minute)..."):
+                try:
+                    generate_for_row(row, cfg)
+                    st.rerun()
+                except Exception as e:
+                    st.error(str(e))
+        if s["passes_quality_gate"] and not plan:
+            st.caption("No plan yet." if not READONLY else "No plan generated for this account.")
+        elif plan:
             st.markdown(f"**Persona:** {plan['primary_persona']} ({', '.join(plan['target_titles'])})")
             st.markdown(f"**Why now:** {plan['why_now']}")
             st.markdown(f"**Angle:** {plan['messaging_angle']}")

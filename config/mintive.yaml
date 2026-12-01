@@ -22,6 +22,9 @@ icp:
       - edtech
       - b2b saas / martech
       - consumer tech with large data platforms
+  # Competitors are a human decision, not the model's: only names listed here are disqualified.
+  # The model can still flag a POSSIBLE competitor; that shows as a warning for review.
+  competitors: []
   hard_disqualifiers:
     - existing Mintive customer
     - builds a competing agent gateway / agent identity product
@@ -96,7 +99,8 @@ tiers:
 # Quality gate (the "AI sharpens vs. produces noise" judgment the JD asks for)
 quality_gate:
   min_sourced_signals_for_outreach: 2
-  max_signal_age_days: 365
+  max_signal_age_days: 365        # full credit
+  stale_signal_age_days: 730      # 1-2 years old: half credit (still-true facts like a company-wide rollout); older: 0
   rule: >
     No outreach copy is generated for an account unless it has at least 2 sourced signals.
     Copy must reference a specific, verifiable fact about the account.

@@ -57,6 +57,7 @@ class ScoreResult(BaseModel):
     sourced_signals: int
     passes_quality_gate: bool
     disqualified_reason: Optional[str] = None
+    possible_competitor: bool = False   # model flagged it; a human decides via config
     newest_signal_date: Optional[str] = None
 
 

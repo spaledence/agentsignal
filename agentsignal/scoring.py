@@ -24,32 +24,39 @@ def score_account(
     is_existing_customer: bool,
     is_competitor: bool,
     employee_estimate: int | None,
+    company: str = "",
+    domain: str | None = None,
     today: date | None = None,
 ) -> ScoreResult:
+    """is_competitor is the MODEL's flag: it only raises a review warning. Disqualification as a
+    competitor comes from the human-curated icp.competitors list in the config."""
     today = today or date.today()
     signals = cfg["signals"]
     gate = cfg["quality_gate"]
     max_age = gate["max_signal_age_days"]
+    stale_age = gate.get("stale_signal_age_days", max_age)
 
-    # Only verified, dated-within-window (or undated) evidence counts.
+    # Verified evidence only. Credit decays with age: full within max_age (or undated),
+    # half until stale_age, then nothing. Each signal takes its best-credited evidence.
     negatives = cfg.get("negative_signals", {})
     usable = []
     for e in evidence:
         if not e.verified or e.signal not in (signals | negatives) or e.signal == "recency":
             continue
         d = _parse_date(e.published_date)
-        if d and (today - d).days > max_age:
-            continue
-        usable.append((e, d))
+        age = (today - d).days if d else None
+        credit = 1.0 if age is None or age <= max_age else 0.5 if age <= stale_age else 0.0
+        if credit:
+            usable.append((e, d, credit))
 
     breakdown = {k: 0 for k in signals} | {k: 0 for k in negatives}
-    for e, _ in usable:
+    for e, _, credit in usable:
         if e.signal in negatives:
-            breakdown[e.signal] = -negatives[e.signal]["penalty"]
+            breakdown[e.signal] = min(breakdown[e.signal], -round(negatives[e.signal]["penalty"] * credit))
         else:
-            breakdown[e.signal] = signals[e.signal]["weight"]
+            breakdown[e.signal] = max(breakdown[e.signal], round(signals[e.signal]["weight"] * credit))
 
-    dated = [d for e, d in usable if d and e.signal in signals]
+    dated = [d for e, d, _ in usable if d and e.signal in signals]
     newest = max(dated) if dated else None
     if newest:
         age = (today - newest).days
@@ -59,11 +66,15 @@ def score_account(
     sourced = sum(1 for k, v in breakdown.items() if k in signals and k != "recency" and v > 0)
     score = max(0, sum(breakdown.values()))
 
+    names = {company.lower(), (domain or "").lower().split(".")[0]} - {""}
+    listed = [c for c in cfg.get("icp", {}).get("competitors", []) or [] if c.lower() in names
+              or any(c.lower() in n or n in c.lower() for n in names)]
+
     dq = None
     if is_existing_customer:
         dq = "existing customer"
-    elif is_competitor:
-        dq = "competitor"
+    elif listed:
+        dq = f"competitor ({listed[0]})"
     else:
         firmo = cfg.get("icp", {}).get("firmographics", {})
         lo, hi = firmo.get("min_employees"), firmo.get("max_employees")
@@ -82,5 +93,6 @@ def score_account(
         sourced_signals=sourced,
         passes_quality_gate=(not dq) and sourced >= gate["min_sourced_signals_for_outreach"],
         disqualified_reason=dq,
+        possible_competitor=is_competitor and not listed,
         newest_signal_date=newest.isoformat() if newest else None,
     )

@@ -7,15 +7,17 @@ Usage:
 import argparse
 import csv
 import json
+import os
+import shutil
+import subprocess
+import tempfile
 from typing import Optional
 
-import anthropic
 from pydantic import BaseModel, Field
 
 from . import db
 from .config import MODEL, PRICE_IN, PRICE_OUT, ROOT, load_config
-
-from .research import _client
+from .research import _client, default_backend
 
 
 class Email(BaseModel):
@@ -63,68 +65,103 @@ Requirements:
 - If evidence is thin for a claim, leave it out."""
 
 
-def generate(target: str, companies: list[str] | None) -> None:
-    cfg = load_config(target)
-    rows = db.latest_accounts(target)
+TABLE = "CREATE TABLE IF NOT EXISTS abm_plans (account_id INTEGER PRIMARY KEY, plan_json TEXT, cost_usd REAL)"
+
+
+def _via_claude_code(prompt: str) -> tuple[ABMPlan, float]:
+    """Headless Claude Code on the Claude subscription. Returns (plan, API-equivalent cost)."""
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE")}
+    cmd = [shutil.which("claude"), "-p", prompt, "--output-format", "json", "--no-session-persistence",
+           "--model", "opus", "--tools", "", "--json-schema", json.dumps(ABMPlan.model_json_schema())]
+    out = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", env=env, cwd=tempfile.gettempdir(), timeout=600)
+    try:
+        result = json.loads(out.stdout)
+    except json.JSONDecodeError:
+        raise RuntimeError(f"Claude Code failed: {(out.stderr or out.stdout)[-500:]}")
+    if result.get("is_error") or not result.get("structured_output"):
+        raise RuntimeError(f"Claude Code failed: {result.get('result')}")
+    return ABMPlan.model_validate(result["structured_output"]), result.get("total_cost_usd") or 0.0
+
+
+def _via_api(prompt: str) -> tuple[ABMPlan, float]:
+    resp = _client().messages.parse(
+        model=MODEL,
+        max_tokens=16000,
+        output_config={"effort": "medium"},
+        messages=[{"role": "user", "content": prompt}],
+        output_format=ABMPlan,
+    )
+    if resp.stop_reason == "refusal":
+        raise RuntimeError("Request declined")
+    cost = resp.usage.input_tokens / 1e6 * PRICE_IN + resp.usage.output_tokens / 1e6 * PRICE_OUT
+    return resp.parsed_output, cost
+
+
+def generate_for_row(row, cfg: dict, backend: str | None = None) -> ABMPlan:
+    """Generate and save a plan for one account row. Raises if the quality gate isn't met."""
+    rec, score = json.loads(row["record_json"]), json.loads(row["score_json"])
+    if not score["passes_quality_gate"]:
+        raise ValueError(f"{rec['company']}: quality gate not met")
+    prompt = _prompt(cfg, rec, json.loads(row["evidence_json"]), score)
+    backend = backend or default_backend()
+    plan, est_cost = _via_claude_code(prompt) if backend == "claude_code" else _via_api(prompt)
     with db.connect() as conn:
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS abm_plans (account_id INTEGER PRIMARY KEY, plan_json TEXT, cost_usd REAL)"
-        )
-        done = {r[0] for r in conn.execute("SELECT account_id FROM abm_plans")}
+        conn.execute(TABLE)
+        conn.execute("INSERT OR REPLACE INTO abm_plans VALUES (?,?,?)",
+                     (row["id"], plan.model_dump_json(), round(est_cost, 4)))
+    return plan
 
+
+def export_retargeting(target: str) -> str | None:
+    """Write domains of accounts whose plan says to retarget them to a CSV for LinkedIn matched audiences."""
     audience = []
-    for r in rows:
-        rec, score = json.loads(r["record_json"]), json.loads(r["score_json"])
-        if companies and rec["company"].lower() not in {c.lower() for c in companies}:
-            continue
-        if not score["passes_quality_gate"]:
-            print(f"skip {rec['company']}: quality gate not met")
-            continue
-        if r["id"] in done and not companies:
-            continue
-        evidence = json.loads(r["evidence_json"])
-        resp = _client().messages.parse(
-            model=MODEL,
-            max_tokens=16000,
-            output_config={"effort": "medium"},
-            messages=[{"role": "user", "content": _prompt(cfg, rec, evidence, score)}],
-            output_format=ABMPlan,
-        )
-        if resp.stop_reason == "refusal":
-            print(f"declined for {rec['company']}")
-            continue
-        plan: ABMPlan = resp.parsed_output
-        cost = resp.usage.input_tokens / 1e6 * PRICE_IN + resp.usage.output_tokens / 1e6 * PRICE_OUT
-        with db.connect() as conn:
-            conn.execute(
-                "INSERT OR REPLACE INTO abm_plans VALUES (?,?,?)",
-                (r["id"], plan.model_dump_json(), round(cost, 4)),
-            )
-        print(f"plan: {rec['company']} (${cost:.3f}) -> {plan.primary_persona}: {plan.email_sequence[0].subject}")
-        if plan.retargeting_audience and rec.get("domain"):
+    for r in db.latest_accounts(target):
+        plan = get_plan(r["id"])
+        rec = json.loads(r["record_json"])
+        if plan and plan["retargeting_audience"] and rec.get("domain"):
             audience.append({"company": rec["company"], "domain": rec["domain"]})
-
-    if audience:
-        out = ROOT / "data" / f"{target}_retargeting_audience.csv"
-        with open(out, "w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=["company", "domain"])
-            w.writeheader()
-            w.writerows(audience)
-        print(f"retargeting list -> {out}")
+    if not audience:
+        return None
+    out = ROOT / "data" / f"{target}_retargeting_audience.csv"
+    with open(out, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["company", "domain"])
+        w.writeheader()
+        w.writerows(audience)
+    return str(out)
 
 
 def get_plan(account_id: int) -> Optional[dict]:
     with db.connect() as conn:
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS abm_plans (account_id INTEGER PRIMARY KEY, plan_json TEXT, cost_usd REAL)"
-        )
+        conn.execute(TABLE)
         r = conn.execute("SELECT plan_json FROM abm_plans WHERE account_id = ?", (account_id,)).fetchone()
     return json.loads(r[0]) if r else None
 
 
-if __name__ == "__main__":
+def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("companies", nargs="*")
+    ap.add_argument("companies", nargs="*", help="default: every gate-passing account without a plan")
     ap.add_argument("--target", default="mintive")
+    ap.add_argument("--backend", choices=["claude_code", "api"], default=default_backend())
     a = ap.parse_args()
-    generate(a.target, a.companies or None)
+    cfg = load_config(a.target)
+    wanted = {c.lower() for c in a.companies}
+    for r in db.latest_accounts(a.target):
+        rec = json.loads(r["record_json"])
+        if wanted and rec["company"].lower() not in wanted:
+            continue
+        if not wanted and (get_plan(r["id"]) or not json.loads(r["score_json"])["passes_quality_gate"]):
+            continue
+        try:
+            plan = generate_for_row(r, cfg, a.backend)
+            print(f"plan: {rec['company']} -> {plan.primary_persona}: {plan.email_sequence[0].subject}", flush=True)
+        except (ValueError, RuntimeError) as e:
+            print(f"skip: {e}", flush=True)
+    out = export_retargeting(a.target)
+    if out:
+        print(f"retargeting list -> {out}")
+
+
+if __name__ == "__main__":
+    main()
