@@ -1,0 +1,267 @@
+# AgentSignal target config: Koah (Koah Labs)
+# DRAFTED BY CLAUDE. Review before trusting the scores.
+# Possible competitors to confirm (add to icp.competitors): Kontext (partnered with PubMatic), Nexad, ZeroClick, Teads Conversational AI Ads SDK, AdMesh, EthicalAds (AI/LLM ad API), Thrad, Imprezia, OpenAds, Google AdMob / Google ads in AI Overviews (incumbent display alternative), AppLovin (incumbent mobile ad network)
+# Reasoning: Scope: Koah is a two-sided marketplace. This config targets PUBLISHERS (AI apps), because most named customers are publishers and supply is the constraint for an ad network. Advertisers such as Bitly, Ollie, Upwork and Skillshare need a separate config with different signals (performance-marketing budgets, AI-search referral losses). BACKED BY SOURCES: - Product: SDKs for JS, React, React Native, Flutter, iOS and Android, matching on 'first-party query intent at inference time' (koahlabs.com, docs.koahlabs.com). - Named customers come from koahlabs.com/customers and TechCrunch. - Focus on 'long tail' apps, non-US/LatAm users who can't be converted to paid, vibe-coded apps, and the inference-cost pain: Nic Baird quotes in TechCrunch. This backs inference_cost_monetization_pressure and low_arpu_or_global_audience. - The display-to-native displacement story (OverHerd 4x, Luzia doubled eCPM, 122% higher CTR than previous display) comes from koahlabs.com/customers and tomtunguz.com. This backs legacy_ads_in_ai_app. - Agentic coding as a target and intent matched to the purchase-decision stage come from Tunguz. The mid-funnel commercial-intent framing comes from Baird in TechCrunch. Together these back commercial_intent_query_mix. - Formats (suffix ads, sponsored citations, follow-ups) and CPC/CPM/CPA buying come from Sacra. - Competitors (Kontext, Nexad, ZeroClick, Teads AI SDK, AdMesh, EthicalAds, Imprezia, OpenAds; AdMob and AppLovin as incumbents) come from Sacra, TechCrunch and web search. They are listed for human confirmation; none are hard-coded as disqualifiers beyond 'builds a competing network'. - Funding: $5M seed (Forerunner, Sept 2025) and $20.5M Series A (Theory, Feb 2026). ASSUMPTIONS: - Employee range of 2-1500. Customers range from tiny apps to mid-size ones like Liner and Luzia; the ceiling is set to exclude big tech with its own ad stacks. - Signal weights and penalties. - Thresholds such as '10k+ ratings' and '1M+ downloads'. - Using ads.txt/app-ads.txt and the 'Contains ads' label as detection methods. - Content-policy disqualifiers for NSFW apps and apps for children under 13. These are inferred, not read from Koah's Content Policy, which I did not open. - The ad-free-pledge negative signal. - All persona channels are hypotheses. - Koah's revenue share, pricing and publisher eligibility criteria are not public, so no signal depends on them. Deliberately not scored: 'uses AI' and 'raised funding' on their own, because they are too broad.
+# Sources: https://koahlabs.com https://koahlabs.com/customers https://docs.koahlabs.com https://techcrunch.com/2025/09/07/koah-raises-5m-to-bring-ads-into-ai-apps https://tomtunguz.com/koah-theory/ https://www.adweek.com/media/koah-adsense-for-chatgpt-series-a/ https://siliconangle.com/2026/02/24/koah-raises-20-5m-scale-adsense-ai-across-apps https://sacra.com/c/koah https://forerunnerventures.com/perspectives/investing-in-koah-recreating-ads-rails-for-the-ai-era https://pubmatic.com/blog/pubmatic-and-kontext-partner-to-open-programmatic-access-to-ai-powered-conversational-inventory/ https://developers.teads.com/docs/ai/News/introduction https://info.zeroclick.ai/task/blog/ad-platforms-ai-conversational-interfaces https://www.ethicalads.io/publishers/ai/ https://www.thrad.ai/content/chatbot-ad-networks-explained https://www.ycombinator.com/launches/O5Q-imprezia-world-s-first-ai-ad-network
+
+company:
+  name: Koah (Koah Labs)
+  one_liner: 'Koah is an ad network for AI products, described as "AdSense for AI." AI chat, assistant
+    and agent apps add Koah''s SDK (JS, React, React Native, Flutter, iOS, Android) to show labeled native
+    ads, matched to the intent of the user''s query in real time, inside conversations. Koah splits the
+    ad revenue with the app. This config targets the publisher (supply) side: AI apps with large free
+    user bases whose subscription revenue doesn''t cover inference costs.'
+  existing_customers:
+  - Liner
+  - Luzia
+  - DeepAI
+  - Heal (heal.ai)
+  - Viro
+  - Sup.ai
+  - OverHerd
+  - Answers.ai
+  - Bitly
+  - Ollie
+  - Upwork
+  - Skillshare
+  - General Medicine
+  competitor_description: they sell a competing ad network or monetization SDK that puts sponsored or
+    native ads (sponsored answers, sponsored citations, follow-up suggestions, brand mentions) inside
+    AI chat, assistant, search or agent interfaces
+research:
+  where_to_look: Look at App Store and Google Play listings (download and rating counts, the 'Contains
+    ads' label, reviews mentioning ads or new limits, localized listings), the app's ads.txt/app-ads.txt
+    files, pricing pages and changelogs (free-tier limits and their changes), Product Hunt launches, founder
+    posts on X and LinkedIn about inference costs or monetization, Hacker News Show HN threads, subreddit
+    and Discord reactions to free-tier cuts, careers pages and job boards for monetization or ads roles,
+    and competitor partner pages and press (Kontext, Nexad, ZeroClick, Teads AI, AdMesh) to rule out existing
+    deals. Prioritize evidence from the last 6-12 months.
+abm:
+  tone: a founder of an AI-native ad network talking to the founder or product lead of an AI app that
+    is burning money on its free users
+icp:
+  firmographics:
+    min_employees: 2
+    max_employees: 1500
+    industries_priority:
+    - Consumer AI assistants and chatbots, including WhatsApp and Telegram assistants (Luzia-like)
+    - AI search, answer and research tools for students and consumers (Liner-like)
+    - AI study, homework and edtech apps with Gen Z or student users (Answers.ai-like)
+    - 'Vertical consumer AI assistants: parenting, health and wellness, pets, travel, shopping, personal
+      finance (Heal-like)'
+    - AI creative and generation platforms with free tiers (DeepAI-like)
+    - AI developer tools and coding agents with free tiers (Koah's investor names agentic coding as a
+      target)
+    - Long-tail and vibe-coded AI apps built on foundation-model APIs, especially those with non-US user
+      bases
+  competitors: []
+  hard_disqualifiers:
+  - Existing Koah publisher or advertiser (see existing_customers)
+  - Builds or sells a competing AI-native ad network or monetization SDK
+  - Frontier labs or big tech with their own ad stack (OpenAI, Google, Microsoft, Meta, Amazon, ByteDance)
+  - Enterprise or B2B-only AI products with no free or consumer tier, such as seat-licensed internal copilots
+    (no ad inventory and ads would be inappropriate)
+  - 'Main use case falls in categories ad content policies usually prohibit, such as adult/NSFW companion
+    apps, or apps whose main users are children under 13 (assumption: check against Koah''s Content Policy)'
+  - No live product, or a product with no public evidence of users (waitlist or pre-launch only)
+signals:
+  free_tier_consumer_ai_at_scale:
+    weight: 22
+    why: 'Koah only earns when there is conversational inventory. A free or freemium AI app with real
+      usage produces millions of monetizable queries (Luzia: ''millions of weekly queries''), and most
+      of those users will never pay.'
+    examples:
+    - App Store or Google Play listing for an AI chat or assistant app with a free tier and a large rating
+      count (for example 10k+ ratings) or 1M+ downloads
+    - Public claims like 'X million users' or 'X million queries/month' on the website, Product Hunt launch
+      or press
+    - A pricing page with a generous free plan and a paid upgrade (freemium chat, AI search or homework
+      helper)
+    - Similarweb or Sensor Tower-style traffic figures cited in news or by the founders
+    does_not_count:
+    - B2B seat-licensed or enterprise-only AI tools with no free consumer use
+    - Paywall-only apps where every user pays (no free inventory to monetize)
+    - AI features built into a non-AI product, where chat is a minor side feature
+    - Download or user counts that only exist as a waitlist or beta signup number
+  legacy_ads_in_ai_app:
+    weight: 20
+    why: 'The easiest switch for Koah is an AI app that already monetizes with banner, interstitial or
+      rewarded ads. Koah''s case studies are about replacing these: OverHerd saw ''4X improvement'', Luzia
+      ''doubled eCPM'', and publishers saw ''122% higher CTR than previous display implementations''.
+      These apps have already accepted ads, so the question is better formats, not whether to run ads.'
+    examples:
+    - Google Play 'Contains ads' label, or App Store reviews complaining about ads, on an AI chat or assistant
+      app
+    - An app-ads.txt or ads.txt file on the AI app's domain listing Google AdMob, AppLovin, Unity or other
+      display networks
+    - Screenshots, reviews or social posts showing banner or interstitial ads between AI responses
+    - Engineering or product posts about adding AdMob or AppLovin to an AI app
+    does_not_count:
+    - Ads served by an AI-native competitor such as Kontext, Nexad, ZeroClick or AdMesh (that is a negative
+      signal, see uses_competing_ai_ad_network)
+    - The company advertising its own app on Meta or Google (a user-acquisition spender, not a publisher)
+    - Ads on a separate content or SEO blog, not inside the AI product
+  inference_cost_monetization_pressure:
+    weight: 18
+    why: Koah's core pitch (CEO Nic Baird) is that long-tail AI apps 'have the same inference costs as
+      everyone else' but can't convert global users to subscriptions. Public signs of cost strain show
+      an active, current need for new revenue.
+    examples:
+    - Founder or CEO posts on X, LinkedIn or Hacker News about inference or API bills outgrowing revenue
+    - 'Free-tier cuts: lower daily message limits, a smaller model for free users, or new paywalls, announced
+      in a changelog, blog or app update notes'
+    - Reddit, Discord or App Store reviews reacting to new free-tier restrictions
+    - A founder publicly asking how other AI apps monetize free users, or saying 'subscriptions aren't
+      enough'
+    - News about runway pressure, a pivot to profitability, or a cost-cutting restructure at an AI app
+    does_not_count:
+    - Generic industry commentary that 'AI is expensive' with no tie to the company's own product
+    - Price increases on a B2B or enterprise plan only
+    - Rate-limit changes caused by an upstream provider outage, not by cost
+  monetization_or_ads_hiring:
+    weight: 10
+    why: A new owner of monetization at an AI app means someone with a mandate and a budget to evaluate
+      ad partners now.
+    examples:
+    - Job posts for Head of Monetization, Ads/Monetization PM, AdOps manager, Revenue or Growth PM at
+      an AI chat, assistant or search app
+    - Job descriptions mentioning 'ad revenue', 'eCPM', 'AdMob', 'ad mediation' or 'native ads' for an
+      AI product
+    - A LinkedIn announcement of a new monetization or partnerships lead at an AI app
+    does_not_count:
+    - Sales or AE hiring to sell the company's own B2B product
+    - Performance-marketing or user-acquisition roles (they buy ads, they don't sell inventory)
+    - Generic growth-engineer posts with no mention of monetization or revenue
+  low_arpu_or_global_audience:
+    weight: 10
+    why: Koah targets users who can't be converted to paid subscriptions, especially outside the US (LatAm,
+      India, Indonesia, Nigeria) and students. For these audiences ads are often the only workable revenue
+      model.
+    examples:
+    - App listed in several languages, or a top-chart ranking in LatAm, India, SEA or African app stores
+    - AI assistant distributed through WhatsApp or Telegram in emerging markets
+    - Student or Gen Z positioning (homework help, study, research) with a large free user base
+    - Press or founder statements that most users are outside the US, or that free-to-paid conversion
+      is low
+    does_not_count:
+    - A generic 'available in 150 countries' claim with no evidence of actual usage there
+    - Products aimed at high-ARPU enterprise or professional users, even if they are international
+  commercial_intent_query_mix:
+    weight: 10
+    why: ContextMatch pays best when user queries carry purchase intent (Baird places AI chat mid-funnel,
+      between social and search). Apps where users research products, services, travel, health, learning
+      or software tools produce sellable intent.
+    examples:
+    - AI shopping, travel, parenting, health, personal-finance, career or education assistants
+    - AI search or answer engines whose public examples or marketing show product, service or tool comparisons
+    - Coding agents or dev tools where users choose between vendors, APIs or libraries
+    - Public posts noting heavy 'what should I buy or use' style usage
+    does_not_count:
+    - Pure companionship or roleplay chat with little commercial intent
+    - Narrow utility tools (transcription, background removal) with no conversational query surface
+  recency:
+    weight: 10
+    why: Fresh signals = active project = better timing.
+    rule: full points if strongest signal is < 90 days old, half if < 180 days, else 0
+negative_signals:
+  uses_competing_ai_ad_network:
+    penalty: 25
+    why: The account already runs an AI-native ad network inside its chat experience, so switching means
+      displacing a direct competitor rather than winning a greenfield deal.
+    examples:
+    - Named as a publisher partner by Kontext, Nexad, ZeroClick, Teads AI SDK, AdMesh, EthicalAds AI,
+      Thrad or Imprezia in press, case studies or partner pages
+    - Public client code or network requests loading a competitor's SDK (for example the admesh-ui-sdk
+      npm package)
+    - A press release announcing a monetization partnership with a competing AI ad network
+    does_not_count:
+    - 'Running traditional display networks (AdMob, AppLovin): that is the positive legacy_ads_in_ai_app
+      signal'
+    - Being an advertiser on a competing network
+    - Experimenting with several networks at once, where Koah can still win share of placements (reduce
+      the penalty to half)
+  ad_free_commitment_or_in_house_ads:
+    penalty: 15
+    why: The company either promised users 'no ads' publicly or has built its own ad sales and ad-serving
+      stack, so build vs. buy is settled or ads conflict with its brand.
+    examples:
+    - A public 'we will never show ads' pledge from the founder or on the pricing or about page
+    - A first-party ad platform or direct sales team selling sponsored answers in its own product (Perplexity-style
+      in-house sponsorships)
+    - A privacy-first brand position that explicitly excludes advertising
+    does_not_count:
+    - An ad-free paid tier alongside a free tier (common, and compatible with Koah)
+    - A single direct brand sponsorship with no in-house ad-serving technology
+tiers:
+  A: 70
+  B: 45
+quality_gate:
+  min_sourced_signals_for_outreach: 2
+  max_signal_age_days: 365
+  stale_signal_age_days: 730
+personas:
+  founder_ceo:
+    titles:
+    - Founder
+    - Co-founder & CEO
+    - Solo/indie AI app builder
+    pain: The free tier burns cash on inference, few users pay (especially outside the US), and subscriptions
+      alone cause fatigue and churn.
+    angle: Turn free-tier queries into revenue with a few lines of SDK code and intent-matched native
+      ads that keep trust intact (Liner grew DAU 454% while monetizing with Koah). This is extra revenue,
+      not a replacement for subscriptions.
+    channels_hypothesis:
+    - X/Twitter (build-in-public AI founders)
+    - LinkedIn
+    - Product Hunt launch pages and comments
+    - Hacker News (Show HN)
+    - Indie Hackers and r/SaaS, r/indiehackers, r/SideProject
+    - South Park Commons, YC and accelerator networks
+    - In-person AI founder meetups in SF
+  head_of_product_growth:
+    titles:
+    - Head of Product
+    - VP Product
+    - Head of Growth
+    - Growth/Monetization PM
+    pain: They need revenue per free user without degrading the chat experience or user trust, and display
+      banners hurt UX and earn poor CPMs.
+    angle: 'Native formats (sponsored follow-ups, citations, suffix ads) that only appear when intent
+      is high: Luzia doubled eCPM and OverHerd saw 4x performance over display.'
+    channels_hypothesis:
+    - LinkedIn
+    - X/Twitter
+    - Lenny's Newsletter and Reforge-style product communities
+    - Mobile growth communities (Mobile Dev Memo, Sub Club podcast audiences)
+    - AI product meetups
+  monetization_adops_lead:
+    titles:
+    - Head of Monetization
+    - Director of Ad Revenue
+    - AdOps Manager
+    - Partnerships Lead
+    pain: Legacy mediation stacks (AdMob or AppLovin waterfalls) were built for games and content apps,
+      not conversational surfaces, so fill and eCPM in chat are weak.
+    angle: An AI-native demand layer with chat-specific formats and outcome-based advertiser demand (CPC/CPM/CPA)
+      that can run alongside or replace display mediation.
+    channels_hypothesis:
+    - LinkedIn
+    - AdExchanger and Adweek readership
+    - Ad-tech conferences (Cannes Lions, Programmatic I/O, MAU Vegas)
+    - App monetization Slack communities
+  engineering_lead:
+    titles:
+    - CTO
+    - Head of Engineering
+    - Lead Mobile Engineer
+    - Lead Frontend Engineer
+    pain: They don't want to build ad serving, tracking or rendering, or put prompt-injected ads into
+      LLM output that they can't audit.
+    angle: Stable 1.0 SDKs for iOS, Android, React Native, Flutter and JS/React. The SDK handles selection,
+      rendering and tracking, and ads stay separate from the model's answer.
+    channels_hypothesis:
+    - GitHub
+    - X/Twitter
+    - Hacker News
+    - Vercel AI SDK, LangChain and Flutter/React Native Discords
+    - r/reactnative, r/FlutterDev, r/LocalLLaMA

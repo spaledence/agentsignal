@@ -60,7 +60,7 @@ Verified evidence (the ONLY facts you may reference about this company):
 
 Requirements:
 - Every email must open with a specific, verifiable fact from the evidence above, not flattery.
-- Talk like an engineer talking to an engineer or security lead. No hype words, no "I hope this finds you well".
+- Tone: {cfg.get("abm", {}).get("tone") or "plain and specific, peer to peer"}. No hype words, no "I hope this finds you well".
 - If the evidence suggests they built their own solution, address build-vs-buy honestly.
 - If evidence is thin for a claim, leave it out."""
 

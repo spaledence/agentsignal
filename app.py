@@ -8,20 +8,64 @@ import os
 
 import streamlit as st
 
-from agentsignal import db
+from agentsignal import claude_code, configgen, db
 from agentsignal.abm import export_retargeting, generate_for_row, get_plan
-from agentsignal.config import load_config
+from agentsignal.config import DEFAULT_TARGET, list_targets, load_config
 from agentsignal.pipeline import research_and_save
 from agentsignal.research import available_backends, default_backend
 
-TARGET = "mintive"
-cfg = load_config(TARGET)
-READONLY = os.environ.get("AGENTSIGNAL_READONLY") == "1"
-
+READONLY = os.environ.get("AGENTSIGNAL_READONLY") == "1" or db.USING_DEMO
 st.set_page_config(page_title="AgentSignal", layout="wide")
+
+# ---------------- Target (whose customers are we looking for?) ----------------
+targets = list_targets()
+with st.sidebar:
+    st.header("Selling for")
+    default = st.session_state.pop("new_target", None) or DEFAULT_TARGET
+    TARGET = st.selectbox(
+        "Target company", targets, index=targets.index(default) if default in targets else 0,
+        format_func=lambda t: load_config(t)["company"]["name"],
+        help="Each target has its own ICP, signals and weights in config/<target>.yaml",
+    )
+cfg = load_config(TARGET)
+
 st.title("AgentSignal")
-st.caption(f"Evidence-based account research for **{cfg['company']['name']}**. "
+st.caption(f"Finding and qualifying customers for **{cfg['company']['name']}**: {cfg['company']['one_liner']}  \n"
            "Claude gathers sourced evidence; scores are computed deterministically from the config.")
+
+# ---------------- New target ----------------
+if not READONLY and claude_code.available():
+    with st.sidebar.expander("➕ New target company"):
+        st.caption("Claude researches the company and drafts its ICP, buying signals, weights and "
+                   "personas. You review and edit before saving. Takes 2-4 minutes.")
+        with st.form("newtarget"):
+            nt_name = st.text_input("Company name", placeholder="e.g. Linear")
+            nt_url = st.text_input("Website (optional)", placeholder="https://...")
+            nt_ctx = st.text_area("Extra context (optional)", placeholder="Paste a job description, "
+                                  "your notes on who they sell to, etc.", height=100)
+            nt_go = st.form_submit_button("Draft config")
+        if nt_go and nt_name.strip():
+            with st.status(f"Researching {nt_name}...", expanded=True) as status:
+                try:
+                    slug, text = configgen.generate(nt_name.strip(), nt_url.strip() or None,
+                                                    nt_ctx.strip() or None, progress=st.write)
+                    st.session_state["draft"] = (slug, text)
+                    status.update(label="Draft ready. Review below.", state="complete")
+                except Exception as e:
+                    status.update(label="Drafting failed", state="error")
+                    st.error(str(e))
+        if st.session_state.get("draft"):
+            slug, text = st.session_state["draft"]
+            new_slug = st.text_input("Config name", value=slug)
+            edited = st.text_area("Review and edit", value=text, height=400)
+            if st.button("Save target", type="primary"):
+                try:
+                    configgen.save(new_slug, edited)
+                    st.session_state.pop("draft")
+                    st.session_state["new_target"] = new_slug
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Invalid YAML: {e}")
 
 # ---------------- Research a company ----------------
 BACKEND_LABELS = {"claude_code": "Claude subscription (free)", "api": "Anthropic API (paid)"}
@@ -118,6 +162,8 @@ with tab_detail:
         st.subheader(f"{rec['company']}  ·  {s['score']}/100  ·  Tier {s['tier']}")
         if s.get("disqualified_reason"):
             st.error(f"Disqualified: {s['disqualified_reason']}")
+        for flag in rec.get("disqualifier_flags") or []:
+            st.warning(f"Possible disqualifier: {flag}")
         if s.get("possible_competitor"):
             st.warning("The model flagged this as a possible competitor. If it is, add it to "
                        "`icp.competitors` in the config and run `python -m agentsignal.rescore`.")
@@ -229,13 +275,16 @@ with tab_detail:
         st.markdown("#### Manual review")
         options = ["", "A", "B", "C", "DQ"]
         current = row["human_tier"] or ""
-        with st.form(f"review-{row['id']}"):
-            ht = st.selectbox("Your tier", options, index=options.index(current))
-            hn = st.text_area("Notes", value=row["human_notes"] or "")
-            if st.form_submit_button("Save review"):
-                db.set_review(row["id"], ht or None, hn)
-                st.success("Saved")
-                st.rerun()
+        if READONLY:
+            st.caption(f"Reviewer's tier: {current or 'not reviewed'}")
+        else:
+            with st.form(f"review-{row['id']}"):
+                ht = st.selectbox("Your tier", options, index=options.index(current))
+                hn = st.text_area("Notes", value=row["human_notes"] or "")
+                if st.form_submit_button("Save review"):
+                    db.set_review(row["id"], ht or None, hn)
+                    st.success("Saved")
+                    st.rerun()
 
         st.markdown("#### Run cost")
         st.caption(f"billed ${a['stats']['cost_usd']:.3f} (API-equivalent "

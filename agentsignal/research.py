@@ -88,11 +88,12 @@ About {c['name']}: {c['one_liner']}
 Look for concrete, public evidence of these buying signals:
 {_signal_block(cfg)}
 
-Where to look: their careers/job posts, engineering blog, GitHub org, conference talks, and news from the last 12 months. Use web_fetch to read the most promising pages so you can quote them exactly.
+Where to look: {cfg.get('research', {}).get('where_to_look') or 'their careers/job posts, engineering blog, GitHub org, conference talks, and news from the last 12 months'}. Use web_fetch to read the most promising pages so you can quote them exactly.
 {extra}
 Check every signal, including the negative one, and keep track of what you searched for each, so you can report "searched, nothing found" as clearly as a hit.
 
-Also determine: their primary domain, industry, approximate employee count, whether they are a known {c['name']} customer (known customers: {', '.join(c['existing_customers'])}), and whether they sell a competing agent gateway / agent identity product.
+Also determine: their primary domain, industry, approximate employee count, whether they are a known {c['name']} customer (known customers: {', '.join(c['existing_customers'])}), and whether they are a competitor ({c.get('competitor_description') or 'they sell a product that competes with ' + c['name']}).
+Check these hard disqualifiers and report any that apply (with a short reason) in disqualifier_flags: {'; '.join(cfg.get('icp', {}).get('hard_disqualifiers', [])) or 'none'}.
 
 Rules:
 - Only report evidence you actually saw in a search result or fetched page. For each item give the exact URL, the publish date if shown, and a short verbatim quote.
@@ -113,7 +114,7 @@ Signal keys (use exactly): {signals}
 Persona keys (pick the best primary buyer, or null if no evidence):
 {personas}
 
-Use builds_in_house_governance ONLY for a company-wide, centralized system controlling agent access (permissions, allow-lists, audit). Building agents or shipping MCP/AI product features is not that.
+Be strict with negative signals and with every signal's 'does not count' rules; when in doubt, leave it out and add an open question.
 Only include evidence items that have a specific source URL and a verbatim quote in the notes. Do not invent URLs, dates or quotes. Put anything uncertain in open_questions.
 
 signal_checks: exactly one entry for EACH signal key above. status "found" only if an evidence item backs it; "unconfirmed" if there was a lead you could not verify; otherwise "not_found". The note says what was checked.

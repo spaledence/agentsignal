@@ -33,6 +33,10 @@ class AccountResearch(BaseModel):
     employee_estimate: Optional[int] = None
     is_existing_customer: bool = False
     is_competitor: bool = False
+    disqualifier_flags: list[str] = Field(
+        default_factory=list,
+        description="Which of the config's hard disqualifiers this company appears to match, with a short reason",
+    )
     summary: str = Field(description="2-3 sentences on their AI/agent adoption, grounded in the evidence")
     evidence: list[Evidence]
     primary_persona: Optional[str] = Field(default=None, description="Persona key from the config")

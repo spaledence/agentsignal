@@ -11,6 +11,13 @@ PRICE_IN, PRICE_OUT = 4.00, 20.00
 WEB_SEARCH_PER_1K = 10.00
 
 
-def load_config(name: str = "mintive") -> dict:
+DEFAULT_TARGET = "mintive"
+
+
+def list_targets() -> list[str]:
+    return sorted(p.stem for p in (ROOT / "config").glob("*.yaml"))
+
+
+def load_config(name: str = DEFAULT_TARGET) -> dict:
     with open(ROOT / "config" / f"{name}.yaml", encoding="utf-8") as f:
         return yaml.safe_load(f)

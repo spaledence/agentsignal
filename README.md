@@ -1,43 +1,85 @@
 # AgentSignal
 
-AI-assisted account research for companies selling agent infrastructure. It finds evidence of agent / MCP adoption at a target company, scores it against a defined ICP using only verified sources, and drafts multi-channel ABM plans only where the evidence supports it.
+**An AI account-research engine for B2B growth teams.** Give it any company you sell for, and it drafts that company's ICP and buying signals. Give it prospects, and it researches each one on the public web, keeps only evidence it can verify, scores accounts deterministically, and writes outreach plans only where the evidence supports them.
 
-First case study: **Mintive** (`config/mintive.yaml`).
+Two worked examples ship with the repo, chosen to be as different as possible:
+
+| Target | Market | Buyer | Motion | Example top account |
+|---|---|---|---|---|
+| **Mintive** (`config/mintive.yaml`, hand-written) | Agent governance / MCP gateway | Security & platform leads | Enterprise ABM | Instacart, 95 |
+| **Koah** (`config/koah.yaml`, drafted by the config generator) | Ad network for AI apps | AI app founders & product leads | Developer / self-serve | Character.AI, 75 |
 
 ## How it works
-1. **Research.** Claude searches job posts, engineering blogs, GitHub, talks and news, and reads the best pages.
-2. **Evidence, not opinions.** Each finding needs a source URL, date and verbatim quote. Every signal gets a checklist result: found / searched-nothing-found / unconfirmed lead.
-3. **Verification.** Each cited URL is checked against the pages the search tools actually returned. Unverified evidence scores zero.
-4. **Deterministic scoring.** Python applies fixed weights from the config. Evidence over 1 year old gets half credit; over 2 years, none. Negative signals (e.g. they already built their own governance layer) subtract points. ICP size and a human-curated competitor list disqualify.
-5. **Quality gate.** No outreach is drafted unless an account has 2+ sourced signals.
-6. **ABM plan.** Persona, why-now trigger, 3-email sequence, LinkedIn notes, content asset, channel notes, risks, and a retargeting CSV for LinkedIn matched audiences.
-7. **Measurement.** Run time, API-equivalent cost, verification rate, and model-vs-human tier agreement from manual reviews.
-
-## Setup
-```bash
-python -m venv .venv
-.venv\Scripts\activate          # Windows
-pip install -r requirements.txt
+```
+company URL ──► config generator ──► config/<target>.yaml  (ICP, signals + weights, does-not-count rules,
+                                                             negative signals, personas, disqualifiers)
+prospect ─────► research (web search + page reads)
+                 └► structured evidence: URL + date + verbatim quote, per-signal checklist
+                 └► URL verification against pages actually retrieved   (unverified = 0 points)
+                 └► deterministic scoring from the config               (age decay, penalties, ICP size)
+                 └► quality gate: ≥2 sourced signals and Tier B+
+                 └► ABM plan: persona, why-now, 3 emails, LinkedIn, content, channels, risks
+                 └► retargeting CSV for LinkedIn matched audiences
 ```
 
-Research can run on either backend:
-- **Claude subscription (default when the `claude` CLI is installed and logged in):** runs headless Claude Code, no per-call billing. For your own use only.
+Design principles:
+- **The model gathers evidence; Python decides the score.** Weights live in the config, not in a prompt.
+- **Judgment calls stay with a human.** Competitor and disqualifier matches from the model are shown as warnings; only lists in the config actually disqualify.
+- **"Searched, nothing found" is a result.** Every signal gets a found / not found / unconfirmed check.
+
+## Quick start
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # Windows (source .venv/bin/activate on macOS/Linux)
+pip install -r requirements.txt
+streamlit run app.py
+```
+On a fresh clone, the dashboard opens the bundled demo data (`demo/agentsignal_demo.db`, 33 researched accounts) in read-only mode. Researching your own accounts needs one of:
+- **Claude subscription:** have the `claude` CLI installed and logged in. Runs headless Claude Code, no per-call billing. For your own use only; don't expose it to other users.
 - **Anthropic API:** `ant auth login` or set `ANTHROPIC_API_KEY`. Billed per token (~$0.30–1.50 per company).
 
 ## Usage
 ```bash
-streamlit run app.py                              # dashboard: research, dig deeper, ABM plans, reviews
-python -m agentsignal.run "Ramp" "Duolingo"       # research from the terminal
-python -m agentsignal.run --deep "Corgi"          # wider search for companies with little public info
-python -m agentsignal.abm                         # ABM plans for every gate-passing account
-python -m agentsignal.rescore                     # re-apply config changes to stored evidence
+# 1. Set up a target (or use the "New target company" panel in the dashboard)
+python -m agentsignal.configgen "Acme" --url https://acme.com [--context job_description.txt]
+
+# 2. Research prospects
+python -m agentsignal.run --target acme "Company A" "Company B"
+python -m agentsignal.run --target acme --deep "Small Startup"   # wider search for low-visibility companies
+
+# 3. Outreach plans + retargeting list for accounts that pass the gate
+python -m agentsignal.abm --target acme
+
+# After editing a config: re-score stored evidence without re-researching
+python -m agentsignal.rescore --target acme
+
+# Refresh the bundled demo data
+python -m agentsignal.snapshot
 ```
 
-Hosting publicly: set `AGENTSIGNAL_READONLY=1` so visitors can browse results but can't start research.
+## Deploying the demo
+Push to GitHub, then create an app on [Streamlit Community Cloud](https://streamlit.io/cloud) pointing at `app.py`. No secrets are needed: without a local database the app serves the demo snapshot read-only.
 
-## Lessons so far
-- **The first build-it-yourself penalty fired on 4/4 accounts.** "Built agents" was being read as "built their own governance." The fix was explicit does-not-count rules per signal.
-- **Chipotle originally scored 50 and passed the gate** on a vendor hiring chatbot and a generic AppSec job post. The fix was stricter signal definitions and actually enforcing the ICP size range.
-- **A hard 12-month cutoff zeroed out Block** despite 7 verified sources about a company-wide MCP rollout. The fix was age decay instead of a cliff.
-- **Competitor calls flipped between runs** (Zapier was disqualified, then wasn't). The fix was moving disqualification to a human-curated list, with the model's flag shown only as a warning.
-- **The most agent-heavy companies (Ramp, Block) often built their own controls.** High adoption ≠ high propensity to buy. That's the core build-vs-buy question in this market.
+## Results and lessons
+See [`docs/case-study.md`](docs/case-study.md) (Mintive, 23 accounts) and [`docs/mintive-30-day-growth-plan.md`](docs/mintive-30-day-growth-plan.md).
+
+Failures caught and turned into rules:
+- **The "built their own governance" penalty fired on 4/4 accounts.** The fix was explicit does-not-count rules per signal.
+- **Chipotle scored 50 on a vendor hiring chatbot.** The fix was stricter definitions and enforcing ICP size.
+- **A hard 12-month cutoff zeroed Block despite 7 verified sources.** The fix was age decay.
+- **Competitor calls flipped between runs.** The fix was a human-curated list, with the model's flag as a warning.
+- **Tier C accounts passed the gate on weak signals.** The fix was requiring Tier B or better.
+- **Config disqualifiers were text the model never saw** (Gauth, owned by ByteDance, scored as a normal prospect). The fix was checking disqualifiers during research and surfacing matches with sources.
+
+## Project layout
+```
+app.py                     Streamlit dashboard
+agentsignal/configgen.py   draft a target config from a company URL
+agentsignal/research.py    web research -> structured, verified evidence (subscription or API backend)
+agentsignal/scoring.py     deterministic scoring
+agentsignal/abm.py         outreach plans + retargeting export
+agentsignal/claude_code.py headless Claude Code runner (subscription backend)
+config/*.yaml              one file per target company
+demo/                      read-only demo snapshot
+docs/                      case study, growth plan
+```

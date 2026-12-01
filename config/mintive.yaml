@@ -10,6 +10,14 @@ company:
   roadmap: [connectors, monitoring, sandboxing, long-running agents, memory]
   # Known customers (from JD + press). Used as lookalike anchors AND as exclusions.
   existing_customers: [Coursera, Arlo, Braze, Ro, Stability AI]
+  competitor_description: they sell a competing agent gateway, MCP gateway or agent identity/governance product
+
+research:
+  where_to_look: >
+    their careers/job posts, engineering blog, GitHub org, conference talks, and news from the last 12 months
+
+abm:
+  tone: an engineer talking to an engineer or security lead
 
 # Who we are looking for
 icp:

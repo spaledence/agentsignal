@@ -4,7 +4,14 @@ from datetime import datetime, timezone
 
 from .config import ROOT
 
-DB_PATH = ROOT / "data" / "agentsignal.db"
+import os
+
+# Local working DB by default. The hosted read-only demo points AGENTSIGNAL_DB at the committed
+# snapshot in demo/ (refresh it with: python -m agentsignal.snapshot).
+_LOCAL = ROOT / "data" / "agentsignal.db"
+_DEMO = ROOT / "demo" / "agentsignal_demo.db"
+DB_PATH = os.environ.get("AGENTSIGNAL_DB") or str(_LOCAL if _LOCAL.exists() or not _DEMO.exists() else _DEMO)
+USING_DEMO = os.path.abspath(DB_PATH) == os.path.abspath(_DEMO)   # fresh clone / hosted: browse the committed snapshot, read-only
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
