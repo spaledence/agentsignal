@@ -1,6 +1,6 @@
 # AgentSignal
 
-**An AI account-research engine for B2B growth teams.** Give it any company you sell for, and it drafts that company's ICP and buying signals. Give it prospects, and it researches each one on the public web, keeps only evidence it can verify, scores accounts deterministically, and writes outreach plans only where the evidence supports them.
+**An AI account-research engine for B2B growth teams.** Give it any company you sell for, pick buying signals from a built-in library (or write your own), or let Claude draft them. Give it prospects, and it researches each one on the public web, keeps only evidence it can verify, scores accounts deterministically, and writes outreach plans only where the evidence supports them.
 
 Two worked examples ship with the repo, chosen to be as different as possible:
 
@@ -37,6 +37,14 @@ streamlit run app.py
 On a fresh clone, the dashboard opens the bundled demo data (`demo/agentsignal_demo.db`, 33 researched accounts) in read-only mode. Researching your own accounts needs one of:
 - **Claude subscription:** have the `claude` CLI installed and logged in. Runs headless Claude Code, no per-call billing. For your own use only; don't expose it to other users.
 - **Anthropic API:** `ant auth login` or set `ANTHROPIC_API_KEY`. Billed per token (~$0.30–1.50 per company).
+
+## Choosing buying signals
+You don't have to touch YAML. In the dashboard:
+- **New target company → Quick setup**: name, what it sells, buyer titles, company size, and starting signals picked from a library. No Claude call needed.
+- **New target company → Draft with Claude**: Claude researches the company and drafts the ICP and signals for you to review.
+- **Buying signals tab**: pick from a library of ~20 common B2B / SaaS signals (funding, new exec in the buying function, job posts describing the problem, platform migrations, compliance pushes, layoffs, just signed with a competitor, ...), or write your own. Each signal has a weight and an editable "counts / does not count" definition. A live preview shows how the account ranking would change before you save. Saving re-scores stored accounts. Newly added signals need a re-research to find evidence.
+
+The library lives in `agentsignal/signal_library.py`.
 
 ## Usage
 ```bash
@@ -77,6 +85,7 @@ app.py                     Streamlit dashboard
 agentsignal/configgen.py   draft a target config from a company URL
 agentsignal/research.py    web research -> structured, verified evidence (subscription or API backend)
 agentsignal/scoring.py     deterministic scoring
+agentsignal/signal_library.py  common B2B buying signals + helpers for the signal editor
 agentsignal/abm.py         outreach plans + retargeting export
 agentsignal/claude_code.py headless Claude Code runner (subscription backend)
 config/*.yaml              one file per target company

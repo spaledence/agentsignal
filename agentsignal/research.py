@@ -97,7 +97,7 @@ Check these hard disqualifiers and report any that apply (with a short reason) i
 
 Rules:
 - Only report evidence you actually saw in a search result or fetched page. For each item give the exact URL, the publish date if shown, and a short verbatim quote.
-- Generic statements ("we use AI", funding announcements) are not evidence of these signals; skip them.
+- Only report evidence that matches a signal's definition above. Generic statements ("we use AI", "fast-growing") are not evidence; skip them.
 - If you find little or nothing, say so plainly. A clear "no evidence" is a useful result.
 
 Finish with research notes organized by signal, listing every source URL you relied on."""
