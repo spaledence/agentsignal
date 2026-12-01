@@ -15,6 +15,7 @@ from agentsignal.config import (DEMO_PROFILE, get_active, load_config, save_conf
 from agentsignal.models import ScoredEvidence
 from agentsignal.rescore import rescore
 from agentsignal.scoring import score_account
+from agentsignal.discover import discover
 from agentsignal.pipeline import research_and_save
 from agentsignal.research import available_backends, default_backend
 
@@ -162,40 +163,138 @@ with st.sidebar:
 
 # ---------------- Research companies (main page, top) ----------------
 BACKEND_LABELS = {"claude_code": "Claude subscription (free)", "api": "Anthropic API (paid)"}
+
+
+def _label(key: str) -> str:
+    return lib.LIBRARY[key]["label"] if key in lib.LIBRARY else key.replace("_", " ").capitalize()
+
+
+def run_research(todo: list[str], backend: str | None = None, deep: bool = False) -> list[str]:
+    """Research each company in turn; returns the names that succeeded."""
+    ok = []
+    for n, company in enumerate(todo, 1):
+        with st.status(f"({n}/{len(todo)}) Researching {company}...", expanded=len(todo) == 1) as status:
+            try:
+                _, rec, _, sc, stt = research_and_save(company, cfg, TARGET, backend=backend,
+                                                       progress=st.write, depth="deep" if deep else "standard")
+                status.update(label=f"{rec.company}: {sc.score}/100, Tier {sc.tier} ({stt.seconds:.0f}s)",
+                              state="complete", expanded=False)
+                st.session_state["pick"] = rec.company
+                ok.append(company)
+            except Exception as e:  # show any failure in the UI rather than crashing
+                status.update(label=f"{company}: research failed", state="error")
+                st.error(str(e))
+    if ok:
+        st.success("Done. See the **Accounts** tab, or **Account detail** for evidence and outreach.")
+    return ok
+
+
+def discovery_panel() -> None:
+    pos_signals = [k for k in cfg["signals"] if k != "recency"]
+    if not claude_code.available():
+        st.caption("Discovery needs the `claude` CLI installed and logged in (runs on your Claude subscription).")
+    else:
+        st.caption("Claude searches for your buying signals (funding news, job boards, exec-hire announcements...) "
+                   "and suggests companies showing them, each with a sourced quote. Leads with no verifiable "
+                   "recent evidence are dropped. Takes 3-6 minutes.")
+        with st.form("discover"):
+            c1, c2, c3 = st.columns([3, 1, 1])
+            where = c1.text_input("Location (optional)", placeholder="San Francisco Bay Area, New York")
+            days = c2.selectbox("Evidence from the last", [30, 90, 180], index=1, format_func=lambda d: f"{d} days")
+            max_leads = c3.slider("Max leads", 5, 25, 15)
+            sigs = st.multiselect("Signals to search for", pos_signals, default=pos_signals, format_func=_label)
+            extra = st.text_input("Anything else (optional)", placeholder="e.g. Series A-C only, B2B companies, no agencies")
+            go = st.form_submit_button("Find companies", type="primary")
+        if go and sigs:
+            with st.status("Searching for companies showing your signals...", expanded=True) as status:
+                try:
+                    out = discover(TARGET, cfg, days=days, max_leads=max_leads, where=where.strip() or None,
+                                   extra=extra.strip() or None, signals=sigs, progress=st.write)
+                    status.update(label=f"Found {out['stats']['kept']} leads "
+                                        f"({out['stats']['seconds']}s, {out['stats']['searches']} searches)",
+                                  state="complete", expanded=False)
+                except Exception as e:
+                    status.update(label="Discovery failed", state="error")
+                    st.error(str(e))
+
+    last = db.last_discovery(TARGET)
+    if last:
+        stt = json.loads(last["stats_json"])
+        drops = ", ".join(f"{v} {k}" for k, v in stt.get("dropped", {}).items())
+        st.caption(f"Last search: {stt['raw_leads']} candidates suggested, {stt['kept']} kept"
+                   + (f". Dropped: {drops}." if drops else ".")
+                   + (f"  \nNotes: {stt['notes']}" if stt.get("notes") else ""))
+    hits, total = db.discovery_hit_rate(TARGET)
+    if total:
+        st.caption(f"**Discovery hit rate:** {hits}/{total} researched leads reached Tier A or B.")
+
+    leads = db.list_leads(TARGET, "new")
+    if not leads:
+        if last:
+            st.caption("No open leads. Run another search, or change your location or signals.")
+        return
+    st.markdown(f"**{len(leads)} leads to review.** Tick the ones worth full research.")
+    table = []
+    for r in leads:
+        l = json.loads(r["lead_json"])
+        table.append({"Research": False, "Company": l["company"], "Why now": l["why_now"],
+                      "Signals": ", ".join(_label(s) for s in l["signals"]),
+                      "Strength": l["strength"],
+                      "Newest": f"{l['newest_days']}d ago" if l.get("newest_days") is not None else "undated",
+                      "Location": l.get("location") or "", "Source": l["evidence"][0]["source_url"]})
+    edited = st.data_editor(
+        table, hide_index=True, width="stretch", key=f"leads-{TARGET}-{leads[0]['id']}-{len(leads)}",
+        disabled=["Company", "Why now", "Signals", "Strength", "Newest", "Location", "Source"],
+        column_config={"Research": st.column_config.CheckboxColumn(width="small"),
+                       "Source": st.column_config.LinkColumn(display_text="open"),
+                       "Strength": st.column_config.NumberColumn(help="Sum of your weights for the distinct "
+                                                                 "signals found, + recency")})
+    chosen = [r for r, e in zip(leads, edited) if e["Research"]]
+    c1, c2, _ = st.columns([2, 2, 3])
+    if c1.button(f"Research selected ({len(chosen)})", type="primary", disabled=not chosen):
+        done = run_research([r["company"] for r in chosen])
+        db.set_lead_status([r["id"] for r in chosen if r["company"] in done], "researched")
+        st.rerun()
+    if c2.button(f"Dismiss selected ({len(chosen)})", disabled=not chosen,
+                 help="Dismissed companies won't be suggested again"):
+        db.set_lead_status([r["id"] for r in chosen], "dismissed")
+        st.rerun()
+    with st.expander("Evidence for each lead"):
+        for r in leads:
+            l = json.loads(r["lead_json"])
+            st.markdown(f"**{l['company']}**" + (f" · {l['domain']}" if l.get("domain") else "")
+                        + (f" · ~{l['employee_estimate']:,} employees" if l.get("employee_estimate") else ""))
+            for e in l["evidence"]:
+                st.markdown(f"- *{_label(e['signal'])}* · {e.get('published_date') or 'undated'}: "
+                            f"\"{e['quote']}\" [source]({e['source_url']})")
+
+
+# ---------------- Find / research companies (main page, top) ----------------
 if READONLY:
     st.info("This is a read-only demo: research is turned off. Browse the accounts below, or try "
             "different signals in the **Buying signals** tab.")
 else:
     with st.container(border=True):
-        st.markdown("#### 🔎 Research companies")
-        with st.form("research"):
-            c1, c2 = st.columns([3, 2])
-            names = c1.text_area("Companies to research (one per line or comma-separated)", height=100,
-                                 placeholder="Plaid\nRamp\nNotion")
-            backends = available_backends()
-            backend = c2.radio("Run on", backends, index=backends.index(default_backend()),
-                               format_func=lambda b: BACKEND_LABELS.get(b, b))
-            deep = c2.checkbox("Dig deeper (slower; for small or low-profile companies)")
-            go = st.form_submit_button("Research", type="primary")
-        st.caption("About 1 minute per company (2-3 with Dig deeper). Results appear in the Accounts tab below.")
-        todo = [n.strip() for n in names.replace(",", "\n").splitlines() if n.strip()] if go else []
-        for n, company in enumerate(todo, 1):
-            with st.status(f"({n}/{len(todo)}) Researching {company}...", expanded=len(todo) == 1) as status:
-                try:
-                    _, rec, _, sc, stt = research_and_save(company, cfg, TARGET, backend=backend,
-                                                           progress=st.write, depth="deep" if deep else "standard")
-                    status.update(label=f"{rec.company}: {sc.score}/100, Tier {sc.tier} ({stt.seconds:.0f}s)",
-                                  state="complete", expanded=False)
-                    st.session_state["pick"] = rec.company
-                except Exception as e:  # show any failure in the UI rather than crashing
-                    status.update(label=f"{company}: research failed", state="error")
-                    st.error(str(e))
-        if todo:
-            st.success("Done. See the **Accounts** tab, or **Account detail** for evidence and outreach.")
+        st.markdown("#### 🔎 Find and research companies")
+        t_find, t_list = st.tabs(["Find companies for me", "I have a list"])
+        with t_find:
+            discovery_panel()
+        with t_list:
+            with st.form("research"):
+                c1, c2 = st.columns([3, 2])
+                names = c1.text_area("Companies to research (one per line or comma-separated)", height=100,
+                                     placeholder="Plaid\nRamp\nNotion")
+                backends = available_backends()
+                backend = c2.radio("Run on", backends, index=backends.index(default_backend()),
+                                   format_func=lambda b: BACKEND_LABELS.get(b, b))
+                deep = c2.checkbox("Dig deeper (slower; for small or low-profile companies)")
+                go = st.form_submit_button("Research", type="primary")
+            st.caption("About 1 minute per company (2-3 with Dig deeper). Results appear in the Accounts tab below.")
+            if go:
+                run_research([n.strip() for n in names.replace(",", "\n").splitlines() if n.strip()],
+                             backend=backend, deep=deep)
 
 # ---------------- Buying signals editor ----------------
-def _label(key: str) -> str:
-    return lib.LIBRARY[key]["label"] if key in lib.LIBRARY else key.replace("_", " ").capitalize()
 
 
 def _lines(text: str) -> list[str]:
@@ -549,7 +648,11 @@ with tab_metrics:
     c[2].metric("Evidence URLs verified", f"{sum(e['verified'] for e in ev)}/{len(ev)}")
     c[3].metric("Model vs human tier agreement",
                 f"{agree}/{len(reviewed)}" if reviewed else "no reviews yet")
-    st.metric("Total actually billed", f"${sum(billed):.2f}")
+    hits, total = db.discovery_hit_rate(TARGET)
+    c = st.columns(4)
+    c[0].metric("Total actually billed", f"${sum(billed):.2f}")
+    c[1].metric("Discovery hit rate", f"{hits}/{total}" if total else "no discovered leads researched yet",
+                help="Of the leads found by discovery that you researched, how many reached Tier A or B")
 
     st.markdown("#### Which sources produce evidence")
     by_type: dict[str, int] = {}

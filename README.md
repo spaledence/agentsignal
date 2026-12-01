@@ -13,6 +13,11 @@ Two worked examples ship in `examples/`, chosen to be as different as possible:
 ```
 your product ──► setup form / Claude draft ──► profile  (ICP, signals + weights, does-not-count rules,
                                                              negative signals, personas, disqualifiers)
+discovery ────► signal-first searches (funding news, job boards, exec hires, ...)
+                 └► candidate companies, each with URL + date + quote
+                 └► guardrails in Python: verified links only, recency window, no known/customer/competitor,
+                    size range, max 3 leads per source page, ranked by distinct signals
+                 └► you tick leads ──► research below
 prospect ─────► research (web search + page reads)
                  └► structured evidence: URL + date + verbatim quote, per-signal checklist
                  └► URL verification against pages actually retrieved   (unverified = 0 points)
@@ -34,7 +39,7 @@ python -m venv .venv
 pip install -r requirements.txt
 streamlit run app.py
 ```
-The first screen asks what you sell: fill in a short form, or let Claude draft your profile from your website. Then pick buying signals and research companies from the sidebar. Research runs on one of:
+The first screen asks what you sell: fill in a short form, or let Claude draft your profile from your website. Then pick buying signals, and either let it **find companies for you** (discovery) or **research a list you already have**. Research runs on one of:
 - **Claude subscription:** have the `claude` CLI installed and logged in. Runs headless Claude Code, no per-call billing. For your own use only; don't expose it to other users.
 - **Anthropic API:** `ant auth login` or set `ANTHROPIC_API_KEY`. Billed per token (~$0.30-1.50 per company).
 
@@ -45,6 +50,21 @@ No YAML needed. In the **Buying signals** tab, pick from a library of ~20 common
 
 Your profile is stored in `config/<name>.yaml` (gitignored) if you'd rather edit it directly.
 
+## Discovery: finding companies you didn't know to look at
+**Find companies for me** searches for your signals rather than for companies: funding announcements in your industries, job posts that describe your problem, exec-hire announcements, and so on. It returns a shortlist of leads, each with a sourced quote. The model only proposes; Python decides what survives:
+
+| Risk | Guardrail |
+|---|---|
+| Invented companies or reasons | Every evidence link must be one the search tools actually returned |
+| Stale news | Dated evidence outside the window (30/90/180 days) is dropped; undated evidence ranks lower |
+| Repeats | Skips anything already researched or dismissed, plus your customers and competitors |
+| One-off weak hits | Ranked by your weights for *distinct* signals; two signals beat one |
+| One listicle filling the list | Max 3 leads per source page; the prompt asks for at least half lesser-known companies |
+| Wrong size | Estimated headcount far outside your range is dropped |
+| Trusting it blindly | Leads are only suggestions. Full research confirms them, and the dashboard reports the **discovery hit rate**: how many researched leads reach Tier A/B |
+
+Each run reports what was dropped and why. Subscription backend only for now.
+
 ## Usage
 ```bash
 # Commands default to the dashboard's active profile; --target picks another (or an example).
@@ -52,6 +72,7 @@ Your profile is stored in `config/<name>.yaml` (gitignored) if you'd rather edit
 python -m agentsignal.configgen "Acme" --url https://acme.com [--context job_description.txt]
 
 # 2. Research prospects
+python -m agentsignal.discover --where "New York" --days 90 --max 15   # or let it find leads
 python -m agentsignal.run "Company A" "Company B"
 python -m agentsignal.run --deep "Small Startup"   # wider search for low-visibility companies
 
@@ -83,6 +104,7 @@ Failures caught and turned into rules:
 ```
 app.py                     Streamlit dashboard
 agentsignal/configgen.py   draft a profile from a company URL
+agentsignal/discover.py    find companies showing your signals (discovery)
 agentsignal/research.py    web research -> structured, verified evidence (subscription or API backend)
 agentsignal/scoring.py     deterministic scoring
 agentsignal/signal_library.py  common B2B buying signals + helpers for the signal editor

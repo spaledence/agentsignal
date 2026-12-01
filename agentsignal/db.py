@@ -90,3 +90,78 @@ def save(target, record, evidence, score, stats, notes) -> int:
             ),
         )
         return cur.lastrowid
+
+
+# ---------------- Discovery ----------------
+DISCOVERY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS discovery_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    params_json TEXT NOT NULL,
+    stats_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS leads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target TEXT NOT NULL,
+    run_id INTEGER NOT NULL,
+    company TEXT NOT NULL,
+    domain TEXT,
+    strength INTEGER,
+    lead_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'new',     -- new | researched | dismissed
+    created_at TEXT NOT NULL
+);
+"""
+
+
+def _dconnect() -> sqlite3.Connection:
+    conn = connect()
+    conn.executescript(DISCOVERY_SCHEMA)
+    return conn
+
+
+def save_discovery(target: str, params: dict, stats: dict, leads: list[dict]) -> int:
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _dconnect() as conn:
+        run_id = conn.execute(
+            "INSERT INTO discovery_runs (target, created_at, params_json, stats_json) VALUES (?,?,?,?)",
+            (target, now, json.dumps(params), json.dumps(stats))).lastrowid
+        conn.executemany(
+            "INSERT INTO leads (target, run_id, company, domain, strength, lead_json, created_at)"
+            " VALUES (?,?,?,?,?,?,?)",
+            [(target, run_id, l["company"], l.get("domain"), l["strength"], json.dumps(l), now) for l in leads])
+        return run_id
+
+
+def list_leads(target: str, status: str | None = "new") -> list[sqlite3.Row]:
+    with _dconnect() as conn:
+        q = "SELECT * FROM leads WHERE target = ?" + (" AND status = ?" if status else "")
+        return conn.execute(q + " ORDER BY run_id DESC, id", (target, status) if status else (target,)).fetchall()
+
+
+def set_lead_status(ids: list[int], status: str) -> None:
+    with _dconnect() as conn:
+        conn.executemany("UPDATE leads SET status = ? WHERE id = ?", [(status, i) for i in ids])
+
+
+def last_discovery(target: str) -> sqlite3.Row | None:
+    with _dconnect() as conn:
+        return conn.execute("SELECT * FROM discovery_runs WHERE target = ? ORDER BY id DESC LIMIT 1",
+                            (target,)).fetchone()
+
+
+def discovery_hit_rate(target: str) -> tuple[int, int]:
+    """(researched leads that reached Tier A/B, researched leads) -- is discovery finding real fits?"""
+    import re
+    key = lambda s: re.sub(r"[^a-z0-9]", "", (s or "").lower())
+    accts = {}
+    for r in latest_accounts(target):
+        rec = json.loads(r["record_json"])
+        accts[key(rec.get("domain"))] = accts[key(r["company"])] = r["tier"]
+    with _dconnect() as conn:
+        done = conn.execute("SELECT company, domain FROM leads WHERE target = ? AND status = 'researched'",
+                            (target,)).fetchall()
+    tiers = [accts.get(key(d["domain"])) or accts.get(key(d["company"])) for d in done]
+    tiers = [t for t in tiers if t]
+    return sum(t in ("A", "B") for t in tiers), len(tiers)

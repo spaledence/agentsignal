@@ -8,6 +8,8 @@ from typing import Callable, Optional, Type, TypeVar
 
 from pydantic import BaseModel
 
+from .research import URL_RE, _norm
+
 T = TypeVar("T", bound=BaseModel)
 
 
@@ -21,8 +23,12 @@ def run_structured(
     tools: list[str] | None = None,
     progress: Optional[Callable[[str], None]] = None,
     timeout: int = 900,
+    seen_urls: set[str] | None = None,
 ) -> tuple[T, dict, list[dict]]:
     """Returns (parsed model, final result event, tool_use inputs seen).
+
+    If `seen_urls` is given, it is filled with every URL the tools actually returned or fetched
+    (normalized), so callers can verify cited sources.
 
     Uses only the subscription login: API-key env vars are stripped so Claude Code
     can't fall back to per-token billing.
@@ -45,10 +51,15 @@ def run_structured(
             m = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if m.get("type") == "assistant":
-            for b in m.get("message", {}).get("content") or []:
+        if m.get("type") in ("assistant", "user"):
+            content = m.get("message", {}).get("content")
+            for b in content if isinstance(content, list) else []:
+                if b.get("type") == "tool_result" and seen_urls is not None:
+                    seen_urls |= {_norm(u) for u in URL_RE.findall(json.dumps(b.get("content")))}
                 if b.get("type") == "tool_use":
                     uses.append({"name": b.get("name"), **(b.get("input") or {})})
+                    if seen_urls is not None and b.get("name") == "WebFetch":
+                        seen_urls.add(_norm((b.get("input") or {}).get("url", "")))
                     if progress:
                         inp = b.get("input") or {}
                         label = inp.get("query") or inp.get("url") or ""
