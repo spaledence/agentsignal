@@ -16,7 +16,7 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 from . import db
-from .config import MODEL, PRICE_IN, PRICE_OUT, ROOT, load_config
+from .config import MODEL, PRICE_IN, PRICE_OUT, ROOT, get_active, load_config
 from .research import _client, default_backend
 
 
@@ -142,7 +142,7 @@ def get_plan(account_id: int) -> Optional[dict]:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("companies", nargs="*", help="default: every gate-passing account without a plan")
-    ap.add_argument("--target", default="mintive")
+    ap.add_argument("--target", default=get_active() or "mintive", help="profile name (default: the active one)")
     ap.add_argument("--backend", choices=["claude_code", "api"], default=default_backend())
     a = ap.parse_args()
     cfg = load_config(a.target)

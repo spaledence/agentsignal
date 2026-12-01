@@ -13,7 +13,7 @@ import yaml
 from pydantic import BaseModel, Field
 
 from . import claude_code
-from .config import ROOT
+from .config import CONFIG_DIR, EXAMPLES_DIR, ROOT
 
 
 class NamedSignal(BaseModel):
@@ -61,7 +61,7 @@ class GeneratedConfig(BaseModel):
 
 
 def _prompt(name: str, url: str | None, context: str | None) -> str:
-    example = (ROOT / "config" / "mintive.yaml").read_text(encoding="utf-8")
+    example = (EXAMPLES_DIR / "mintive.yaml").read_text(encoding="utf-8")
     return f"""You are setting up an account-research engine for {name}{f' ({url})' if url else ''}.
 The engine will later research prospective CUSTOMERS of {name} on the public web, score them using the
 signals you define, and draft outreach. Your job: define who {name} should sell to and what public
@@ -136,7 +136,8 @@ def generate(name: str, url: str | None = None, context: str | None = None, prog
 
 def save(slug: str, yaml_text: str) -> str:
     yaml.safe_load(yaml_text)  # refuse to save invalid YAML
-    path = ROOT / "config" / f"{slug}.yaml"
+    CONFIG_DIR.mkdir(exist_ok=True)
+    path = CONFIG_DIR / f"{slug}.yaml"
     path.write_text(yaml_text, encoding="utf-8")
     return str(path)
 
@@ -150,6 +151,6 @@ if __name__ == "__main__":
     a = ap.parse_args()
     ctx = open(a.context, encoding="utf-8").read() if a.context else None
     slug, text = generate(a.name, a.url, ctx, progress=lambda s: print("  ..", s, flush=True))
-    if (ROOT / "config" / f"{slug}.yaml").exists() and not a.force:
+    if (CONFIG_DIR / f"{slug}.yaml").exists() and not a.force:
         raise SystemExit(f"config/{slug}.yaml exists; use --force to overwrite")
     print(f"saved -> {save(slug, text)}")

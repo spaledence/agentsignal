@@ -8,7 +8,7 @@ import argparse
 
 import anthropic
 
-from .config import load_config
+from .config import get_active, load_config
 from .pipeline import research_and_save
 from .research import available_backends, default_backend
 
@@ -16,7 +16,7 @@ from .research import available_backends, default_backend
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("companies", nargs="+")
-    ap.add_argument("--target", default="mintive")
+    ap.add_argument("--target", default=get_active() or "mintive", help="profile name (default: the active one)")
     ap.add_argument("--deep", action="store_true", help="more searches, wider sources")
     ap.add_argument("--backend", choices=available_backends(), default=default_backend())
     args = ap.parse_args()

@@ -1,7 +1,7 @@
 """AgentSignal dashboard.  Run:  streamlit run app.py
 
-Set AGENTSIGNAL_READONLY=1 when hosting publicly: visitors can browse results but not
-start new research (which would run on the owner's Claude subscription or API credits).
+Describe what you sell, pick the buying signals that matter, and research companies for evidence
+of them. The hosted demo (no claude CLI / API key, or AGENTSIGNAL_DEMO=1) is read-only.
 """
 import json
 import os
@@ -10,7 +10,8 @@ import streamlit as st
 
 from agentsignal import claude_code, configgen, db, signal_library as lib
 from agentsignal.abm import export_retargeting, generate_for_row, get_plan
-from agentsignal.config import DEFAULT_TARGET, list_targets, load_config, save_config, save_signals
+from agentsignal.config import (DEMO_PROFILE, get_active, load_config, save_config, save_sections,
+                                save_signals, set_active, unique_slug)
 from agentsignal.models import ScoredEvidence
 from agentsignal.rescore import rescore
 from agentsignal.scoring import score_account
@@ -20,100 +21,143 @@ from agentsignal.research import available_backends, default_backend
 READONLY = os.environ.get("AGENTSIGNAL_READONLY") == "1" or db.USING_DEMO
 st.set_page_config(page_title="AgentSignal", layout="wide")
 
-# ---------------- Target (whose customers are we looking for?) ----------------
-targets = list_targets()
-with st.sidebar:
-    st.header("Selling for")
-    if st.session_state.get("new_target") in targets:      # just created: switch to it
-        st.session_state["target"] = st.session_state.pop("new_target")
-    if st.session_state.get("target") not in targets:
-        st.session_state["target"] = DEFAULT_TARGET if DEFAULT_TARGET in targets else targets[0]
-    TARGET = st.selectbox(
-        "Target company", targets, key="target",
-        format_func=lambda t: load_config(t)["company"]["name"],
-        help="Each target has its own ICP, signals and weights in config/<target>.yaml",
-    )
-cfg = load_config(TARGET)
+DEFAULT_PICKS = ["new_executive", "hiring_buyer_team", "job_post_mentions_problem", "recent_funding",
+                 "public_pain", "layoffs_or_freeze"]
 
-st.title("AgentSignal")
-st.caption(f"Finding and qualifying customers for **{cfg['company']['name']}**: {cfg['company']['one_liner']}  \n"
-           "Claude gathers sourced evidence; scores are computed deterministically from the config.")
 
-# ---------------- New target ----------------
 def _csv(text: str) -> list[str]:
     return [x.strip() for x in text.split(",") if x.strip()]
 
 
-if not READONLY:
-    with st.sidebar.expander("➕ New target company"):
-        tab_quick, tab_draft = st.tabs(["Quick setup", "Draft with Claude"])
-        with tab_quick:
-            st.caption("Fill in the basics and pick starting signals. You can fine-tune signals "
-                       "and weights in the Buying signals tab afterwards.")
-            with st.form("quicktarget"):
-                q_name = st.text_input("Company you sell for", placeholder="e.g. Linear")
-                q_one = st.text_area("What it sells (one or two sentences)", height=70)
-                q_titles = st.text_input("Buyer titles (comma-separated)", placeholder="VP Engineering, CTO")
-                q_pain = st.text_input("Problem it solves for that buyer")
-                q_ind = st.text_input("Target industries (comma-separated, optional)", placeholder="fintech, b2b saas")
-                c1, c2 = st.columns(2)
-                q_min = c1.number_input("Min employees", 0, 1_000_000, 50, step=10)
-                q_max = c2.number_input("Max employees", 0, 1_000_000, 5000, step=100)
-                q_cust = st.text_input("Existing customers to exclude (comma-separated)")
-                q_comp = st.text_input("Competitors to exclude (comma-separated)")
-                q_sig = st.multiselect("Starting buying signals", list(lib.LIBRARY), default=["new_executive", "hiring_buyer_team", "job_post_mentions_problem", "recent_funding", "public_pain", "layoffs_or_freeze"],
-                                       format_func=lambda k: f"{lib.LIBRARY[k]['category']} · {lib.LIBRARY[k]['label']}")
-                q_go = st.form_submit_button("Create target", type="primary")
-            if q_go:
-                slug = lib.slugify(q_name)
-                if not q_name.strip() or not q_one.strip() or not q_sig:
-                    st.error("Company, what it sells, and at least one signal are required.")
-                elif slug in targets:
-                    st.error(f"A target named '{slug}' already exists.")
-                else:
-                    new_cfg = lib.blank_config(
-                        q_name.strip(), q_one.strip(), buyer_titles=_csv(q_titles),
-                        pain=q_pain.strip() or "the problem this product solves",
-                        industries=_csv(q_ind), min_employees=int(q_min) or None,
-                        max_employees=int(q_max) or None, existing_customers=_csv(q_cust),
-                        competitors=_csv(q_comp), rows=[lib.row_from_library(k) for k in q_sig])
-                    save_config(slug, new_cfg, header=f"# AgentSignal target config: {q_name.strip()} (quick setup)")
-                    st.session_state["new_target"] = slug
-                    st.rerun()
-        with tab_draft:
-            if not claude_code.available():
-                st.caption("Needs the `claude` CLI installed and logged in.")
+def _used_profiles() -> set[str]:
+    with db.connect() as conn:
+        return {r[0] for r in conn.execute("SELECT DISTINCT target FROM accounts")}
+
+
+def _activate(slug: str) -> None:
+    set_active(slug)
+    for k in [k for k in st.session_state if str(k).startswith(("sig", "pick"))]:
+        st.session_state.pop(k, None)
+    st.rerun()
+
+
+# ---------------- First run: what are you selling? ----------------
+def onboarding() -> None:
+    st.title("AgentSignal")
+    st.markdown("#### Find companies showing buying intent for what you sell")
+    st.markdown("Tell it what you sell and which buying signals matter. It researches any company on the "
+                "public web, keeps only evidence it can verify (link, date, quote), scores the fit, "
+                "and drafts outreach for the best accounts.")
+    quick, draft = st.tabs(["Describe it (1 minute)", "Draft it from my website (Claude, ~3 minutes)"])
+    with quick:
+        with st.form("setup"):
+            q_name = st.text_input("Product or company name", placeholder="e.g. Acme Analytics")
+            q_one = st.text_area("What it does, in a sentence or two", height=70,
+                                 placeholder="Product analytics for B2B SaaS teams that ...")
+            c1, c2 = st.columns(2)
+            q_titles = c1.text_input("Who buys it? (titles, comma-separated)", placeholder="VP Product, Head of Growth")
+            q_pain = c2.text_input("What problem does it solve for them?")
+            q_ind = st.text_input("Industries you sell into (optional, comma-separated)", placeholder="fintech, b2b saas")
+            c1, c2 = st.columns(2)
+            q_min = c1.number_input("Smallest company size (employees)", 0, 1_000_000, 50, step=10)
+            q_max = c2.number_input("Largest company size (employees)", 0, 1_000_000, 5000, step=100)
+            c1, c2 = st.columns(2)
+            q_cust = c1.text_input("Existing customers to skip (optional)")
+            q_comp = c2.text_input("Competitors to skip (optional)")
+            q_sig = st.multiselect(
+                "Buying signals to look for (you can change these anytime)", list(lib.LIBRARY), default=DEFAULT_PICKS,
+                format_func=lambda k: f"{lib.LIBRARY[k]['category']} · {lib.LIBRARY[k]['label']}")
+            go = st.form_submit_button("Start", type="primary")
+        if go:
+            if not q_name.strip() or not q_one.strip() or not q_sig:
+                st.error("Name, what it does, and at least one signal are required.")
             else:
-                st.caption("Claude researches the company and drafts its ICP, buying signals, weights and "
-                           "personas. You review and edit before saving. Takes 2-4 minutes.")
-                with st.form("newtarget"):
-                    nt_name = st.text_input("Company name", placeholder="e.g. Linear")
-                    nt_url = st.text_input("Website (optional)", placeholder="https://...")
-                    nt_ctx = st.text_area("Extra context (optional)", placeholder="Paste a job description, "
-                                          "your notes on who they sell to, etc.", height=100)
-                    nt_go = st.form_submit_button("Draft config")
-                if nt_go and nt_name.strip():
-                    with st.status(f"Researching {nt_name}...", expanded=True) as status:
-                        try:
-                            slug, text = configgen.generate(nt_name.strip(), nt_url.strip() or None,
-                                                            nt_ctx.strip() or None, progress=st.write)
-                            st.session_state["draft"] = (slug, text)
-                            status.update(label="Draft ready. Review below.", state="complete")
-                        except Exception as e:
-                            status.update(label="Drafting failed", state="error")
-                            st.error(str(e))
-                if st.session_state.get("draft"):
-                    slug, text = st.session_state["draft"]
-                    new_slug = st.text_input("Config name", value=slug)
-                    edited = st.text_area("Review and edit", value=text, height=400)
-                    if st.button("Save target", type="primary"):
-                        try:
-                            configgen.save(new_slug, edited)
-                            st.session_state.pop("draft")
-                            st.session_state["new_target"] = new_slug
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Invalid YAML: {e}")
+                slug = unique_slug(q_name, _used_profiles())
+                save_config(slug, lib.blank_config(
+                    q_name.strip(), q_one.strip(), buyer_titles=_csv(q_titles),
+                    pain=q_pain.strip() or "the problem this product solves", industries=_csv(q_ind),
+                    min_employees=int(q_min) or None, max_employees=int(q_max) or None,
+                    existing_customers=_csv(q_cust), competitors=_csv(q_comp),
+                    rows=[lib.row_from_library(k) for k in q_sig]),
+                    header=f"# AgentSignal profile: {q_name.strip()}")
+                _activate(slug)
+    with draft:
+        if not claude_code.available():
+            st.caption("Needs the `claude` CLI installed and logged in. Use **Describe it** instead.")
+            return
+        st.caption("Claude researches your company and drafts the ideal customer, buying signals, weights and "
+                   "buyer personas. You review before saving.")
+        with st.form("draft"):
+            nt_name = st.text_input("Company name")
+            nt_url = st.text_input("Website (optional)", placeholder="https://...")
+            nt_ctx = st.text_area("Anything else it should know (optional)", height=100,
+                                  placeholder="Who you sell to, a job description, positioning notes...")
+            nt_go = st.form_submit_button("Draft", type="primary")
+        if nt_go and nt_name.strip():
+            with st.status(f"Researching {nt_name}...", expanded=True) as status:
+                try:
+                    slug, text = configgen.generate(nt_name.strip(), nt_url.strip() or None,
+                                                    nt_ctx.strip() or None, progress=st.write)
+                    st.session_state["draft"] = (unique_slug(slug, _used_profiles()), text)
+                    status.update(label="Draft ready. Review below.", state="complete")
+                except Exception as e:
+                    status.update(label="Drafting failed", state="error")
+                    st.error(str(e))
+        if st.session_state.get("draft"):
+            slug, text = st.session_state["draft"]
+            edited = st.text_area("Review and edit the draft", value=text, height=400)
+            if st.button("Looks good, start", type="primary"):
+                try:
+                    configgen.save(slug, edited)
+                    st.session_state.pop("draft")
+                    _activate(slug)
+                except Exception as e:
+                    st.error(f"Invalid YAML: {e}")
+
+
+TARGET = DEMO_PROFILE if db.USING_DEMO else get_active()
+if TARGET is None:
+    onboarding()
+    st.stop()
+cfg = load_config(TARGET)
+
+st.title("AgentSignal")
+st.caption(f"Finding companies with buying intent for **{cfg['company']['name']}**: {cfg['company']['one_liner']}  \n"
+           "Claude gathers sourced evidence; scores are computed deterministically from your signals.")
+
+# ---------------- Your product ----------------
+with st.sidebar:
+    st.header("Your product")
+    st.markdown(f"**{cfg['company']['name']}**" + ("  :gray[(example)]" if db.USING_DEMO else ""))
+    st.caption(cfg["company"]["one_liner"])
+    if not READONLY:
+        with st.expander("Edit"):
+            firmo = cfg.get("icp", {}).get("firmographics", {})
+            with st.form("profile"):
+                e_name = st.text_input("Name", cfg["company"]["name"])
+                e_one = st.text_area("What it does", cfg["company"]["one_liner"], height=90)
+                c1, c2 = st.columns(2)
+                e_min = c1.number_input("Min employees", 0, 1_000_000, int(firmo.get("min_employees") or 0))
+                e_max = c2.number_input("Max employees", 0, 1_000_000, int(firmo.get("max_employees") or 0))
+                e_cust = st.text_input("Existing customers to skip", ", ".join(cfg["company"].get("existing_customers") or []))
+                e_comp = st.text_input("Competitors to skip", ", ".join(cfg.get("icp", {}).get("competitors") or []))
+                if st.form_submit_button("Save"):
+                    cfg["company"].update(name=e_name.strip() or cfg["company"]["name"], one_liner=e_one.strip(),
+                                          existing_customers=_csv(e_cust))
+                    cfg.setdefault("icp", {}).setdefault("firmographics", {}).update(
+                        min_employees=int(e_min) or None, max_employees=int(e_max) or None)
+                    cfg["icp"]["competitors"] = _csv(e_comp)
+                    save_sections(TARGET, cfg, ("company", "icp"))
+                    rescore(TARGET)
+                    st.rerun()
+            st.caption("Buying signals are edited in the **Buying signals** tab.")
+        with st.expander("Start over with a different product"):
+            st.caption("Your current research is kept, but this dashboard will switch to a fresh setup.")
+            if st.button("Start over"):
+                set_active(None)
+                for k in [k for k in st.session_state if str(k).startswith(("sig", "pick"))]:
+                    st.session_state.pop(k, None)
+                st.rerun()
 
 
 # ---------------- Research a company ----------------
@@ -358,8 +402,8 @@ with tab_detail:
         for flag in rec.get("disqualifier_flags") or []:
             st.warning(f"Possible disqualifier: {flag}")
         if s.get("possible_competitor"):
-            st.warning("The model flagged this as a possible competitor. If it is, add it to "
-                       "`icp.competitors` in the config and run `python -m agentsignal.rescore`.")
+            st.warning("The model flagged this as a possible competitor. If it is, add it under "
+                       "**Your product → Edit → Competitors to skip**.")
         st.write(rec["summary"])
         meta = [rec.get("domain"), rec.get("industry"),
                 f"~{rec['employee_estimate']:,} employees" if rec.get("employee_estimate") else None]

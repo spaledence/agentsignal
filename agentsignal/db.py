@@ -3,15 +3,26 @@ import sqlite3
 from datetime import datetime, timezone
 
 from .config import ROOT
-
 import os
+import shutil
 
-# Local working DB by default. The hosted read-only demo points AGENTSIGNAL_DB at the committed
-# snapshot in demo/ (refresh it with: python -m agentsignal.snapshot).
+# Your workspace lives in data/agentsignal.db. The read-only demo (demo/, refreshed with
+# python -m agentsignal.snapshot) is used when AGENTSIGNAL_DEMO=1, or when this machine can't run
+# research at all (no claude CLI, no API credentials) -- e.g. Streamlit Community Cloud.
 _LOCAL = ROOT / "data" / "agentsignal.db"
 _DEMO = ROOT / "demo" / "agentsignal_demo.db"
-DB_PATH = os.environ.get("AGENTSIGNAL_DB") or str(_LOCAL if _LOCAL.exists() or not _DEMO.exists() else _DEMO)
-USING_DEMO = os.path.abspath(DB_PATH) == os.path.abspath(_DEMO)   # fresh clone / hosted: browse the committed snapshot, read-only
+
+
+def _can_research() -> bool:
+    return bool(shutil.which("claude") or shutil.which("ant") or os.environ.get("ANTHROPIC_API_KEY")
+                or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+
+
+_use_demo = os.environ.get("AGENTSIGNAL_DEMO") == "1" or (
+    not _LOCAL.exists() and _DEMO.exists() and not _can_research())
+DB_PATH = os.environ.get("AGENTSIGNAL_DB") or str(_DEMO if _use_demo else _LOCAL)
+USING_DEMO = os.path.abspath(DB_PATH) == os.path.abspath(_DEMO)   # hosted demo: browse the snapshot, read-only
+os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (

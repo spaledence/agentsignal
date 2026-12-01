@@ -1,17 +1,17 @@
 # AgentSignal
 
-**An AI account-research engine for B2B growth teams.** Give it any company you sell for, pick buying signals from a built-in library (or write your own), or let Claude draft them. Give it prospects, and it researches each one on the public web, keeps only evidence it can verify, scores accounts deterministically, and writes outreach plans only where the evidence supports them.
+**Find companies showing buying intent for what you sell, with proof.** Describe your product, pick the buying signals that matter (from a library of common B2B / SaaS signals, or your own), and point it at prospects. It researches each company on the public web, keeps only evidence it can verify, scores the fit deterministically, and drafts outreach only where the evidence supports it.
 
-Two worked examples ship with the repo, chosen to be as different as possible:
+Two worked examples ship in `examples/`, chosen to be as different as possible:
 
-| Target | Market | Buyer | Motion | Example top account |
+| Example | Market | Buyer | Motion | Top account |
 |---|---|---|---|---|
-| **Mintive** (`config/mintive.yaml`, hand-written) | Agent governance / MCP gateway | Security & platform leads | Enterprise ABM | Instacart, 95 |
-| **Koah** (`config/koah.yaml`, drafted by the config generator) | Ad network for AI apps | AI app founders & product leads | Developer / self-serve | Character.AI, 75 |
+| **Mintive** (`examples/mintive.yaml`, hand-written) | Agent governance / MCP gateway | Security & platform leads | Enterprise ABM | Instacart, 95 |
+| **Koah** (`examples/koah.yaml`, drafted by Claude) | Ad network for AI apps | AI app founders & product leads | Developer / self-serve | Character.AI, 75 |
 
 ## How it works
 ```
-company URL ──► config generator ──► config/<target>.yaml  (ICP, signals + weights, does-not-count rules,
+your product ──► setup form / Claude draft ──► profile  (ICP, signals + weights, does-not-count rules,
                                                              negative signals, personas, disqualifiers)
 prospect ─────► research (web search + page reads)
                  └► structured evidence: URL + date + verbatim quote, per-signal checklist
@@ -30,43 +30,43 @@ Design principles:
 ## Quick start
 ```bash
 python -m venv .venv
-.venv\Scripts\activate          # Windows (source .venv/bin/activate on macOS/Linux)
+.venv\Scriptsctivate          # Windows (source .venv/bin/activate on macOS/Linux)
 pip install -r requirements.txt
 streamlit run app.py
 ```
-On a fresh clone, the dashboard opens the bundled demo data (`demo/agentsignal_demo.db`, 33 researched accounts) in read-only mode. Researching your own accounts needs one of:
+The first screen asks what you sell: fill in a short form, or let Claude draft your profile from your website. Then pick buying signals and research companies from the sidebar. Research runs on one of:
 - **Claude subscription:** have the `claude` CLI installed and logged in. Runs headless Claude Code, no per-call billing. For your own use only; don't expose it to other users.
-- **Anthropic API:** `ant auth login` or set `ANTHROPIC_API_KEY`. Billed per token (~$0.30–1.50 per company).
+- **Anthropic API:** `ant auth login` or set `ANTHROPIC_API_KEY`. Billed per token (~$0.30-1.50 per company).
 
-## Choosing buying signals
-You don't have to touch YAML. In the dashboard:
-- **New target company → Quick setup**: name, what it sells, buyer titles, company size, and starting signals picked from a library. No Claude call needed.
-- **New target company → Draft with Claude**: Claude researches the company and drafts the ICP and signals for you to review.
-- **Buying signals tab**: pick from a library of ~20 common B2B / SaaS signals (funding, new exec in the buying function, job posts describing the problem, platform migrations, compliance pushes, layoffs, just signed with a competitor, ...), or write your own. Each signal has a weight and an editable "counts / does not count" definition. A live preview shows how the account ranking would change before you save. Saving re-scores stored accounts. Newly added signals need a re-research to find evidence.
+With neither available (or with `AGENTSIGNAL_DEMO=1`), the dashboard opens the bundled example data read-only.
 
-The library lives in `agentsignal/signal_library.py`.
+## Buying signals
+No YAML needed. In the **Buying signals** tab, pick from a library of ~20 common B2B / SaaS signals (funding, new exec in the buying function, job posts describing the problem, platform migrations, compliance pushes, layoffs, just signed with a competitor, ...) or write your own. Each signal has a weight and an editable "counts / does not count" definition. A live preview shows how your ranking would change before you save; saving re-scores stored accounts. Newly added signals need a re-research to find evidence. The library lives in `agentsignal/signal_library.py`.
+
+Your profile is stored in `config/<name>.yaml` (gitignored) if you'd rather edit it directly.
 
 ## Usage
 ```bash
-# 1. Set up a target (or use the "New target company" panel in the dashboard)
+# Commands default to the dashboard's active profile; --target picks another (or an example).
+# 1. Draft a profile with Claude (or use the setup screen in the dashboard)
 python -m agentsignal.configgen "Acme" --url https://acme.com [--context job_description.txt]
 
 # 2. Research prospects
-python -m agentsignal.run --target acme "Company A" "Company B"
-python -m agentsignal.run --target acme --deep "Small Startup"   # wider search for low-visibility companies
+python -m agentsignal.run "Company A" "Company B"
+python -m agentsignal.run --deep "Small Startup"   # wider search for low-visibility companies
 
 # 3. Outreach plans + retargeting list for accounts that pass the gate
-python -m agentsignal.abm --target acme
+python -m agentsignal.abm
 
-# After editing a config: re-score stored evidence without re-researching
-python -m agentsignal.rescore --target acme
+# After editing a profile by hand: re-score stored evidence without re-researching
+python -m agentsignal.rescore
 
 # Refresh the bundled demo data
 python -m agentsignal.snapshot
 ```
 
 ## Deploying the demo
-Push to GitHub, then create an app on [Streamlit Community Cloud](https://streamlit.io/cloud) pointing at `app.py`. No secrets are needed: without a local database the app serves the demo snapshot read-only.
+Push to GitHub, then create an app on [Streamlit Community Cloud](https://streamlit.io/cloud) pointing at `app.py`. No secrets are needed: with no Claude CLI or API key on the server, the app serves the example snapshot read-only. Visitors can still try different buying signals and preview the re-ranking.
 
 ## Results and lessons
 See [`docs/case-study.md`](docs/case-study.md) (Mintive, 23 accounts) and [`docs/mintive-30-day-growth-plan.md`](docs/mintive-30-day-growth-plan.md).
@@ -82,13 +82,14 @@ Failures caught and turned into rules:
 ## Project layout
 ```
 app.py                     Streamlit dashboard
-agentsignal/configgen.py   draft a target config from a company URL
+agentsignal/configgen.py   draft a profile from a company URL
 agentsignal/research.py    web research -> structured, verified evidence (subscription or API backend)
 agentsignal/scoring.py     deterministic scoring
 agentsignal/signal_library.py  common B2B buying signals + helpers for the signal editor
 agentsignal/abm.py         outreach plans + retargeting export
 agentsignal/claude_code.py headless Claude Code runner (subscription backend)
-config/*.yaml              one file per target company
+config/                    your profiles (gitignored)
+examples/                  Mintive and Koah example profiles
 demo/                      read-only demo snapshot
 docs/                      case study, growth plan
 ```

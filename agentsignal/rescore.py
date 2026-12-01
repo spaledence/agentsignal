@@ -7,7 +7,7 @@ import argparse
 import json
 
 from . import db
-from .config import load_config
+from .config import get_active, load_config
 from .models import ScoredEvidence
 from .scoring import score_account
 
@@ -36,7 +36,7 @@ def rescore(target: str) -> list[tuple[str, int, int, str, str]]:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--target", default="mintive")
+    ap.add_argument("--target", default=get_active() or "mintive", help="profile name (default: the active one)")
     a = ap.parse_args()
     for company, s0, s1, t0, t1 in rescore(a.target):
         flag = "" if (s0, t0) == (s1, t1) else "  <- changed"
