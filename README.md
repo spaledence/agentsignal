@@ -92,6 +92,8 @@ Push to GitHub, then create an app on [Streamlit Community Cloud](https://stream
 ## Results and lessons
 See [`docs/case-study.md`](docs/case-study.md) (Mintive, 23 accounts) and [`docs/mintive-30-day-growth-plan.md`](docs/mintive-30-day-growth-plan.md).
 
+**First discovery run (Mintive, SF Bay Area, Dec 2026):** 5 leads in 3 minutes (18 searches, 8 page reads), none of them on the original list. The top two went to full research. **Airwallex** scored Tier A (75): it runs autonomous coding agents with access to CI/CD and version control, and it ships an MCP server. **Bold.org** was disqualified at ~34 employees. Discovery couldn't see its size, so the size guardrail never fired. Hit rate so far: 1/2. Next fix: look up headcount before a lead is shown.
+
 Failures caught and turned into rules:
 - **The "built their own governance" penalty fired on 4/4 accounts.** The fix was explicit does-not-count rules per signal.
 - **Chipotle scored 50 on a vendor hiring chatbot.** The fix was stricter definitions and enforcing ICP size.

@@ -191,7 +191,11 @@ def run_research(todo: list[str], backend: str | None = None, deep: bool = False
 
 def discovery_panel() -> None:
     pos_signals = [k for k in cfg["signals"] if k != "recency"]
-    if not claude_code.available():
+    if READONLY:
+        st.caption("Read-only demo: these are the results of a real discovery run. Claude searched for this "
+                   "profile's buying signals and suggested companies, each with a sourced quote; leads "
+                   "marked *researched* went on to full research (see their scores below).")
+    elif not claude_code.available():
         st.caption("Discovery needs the `claude` CLI installed and logged in (runs on your Claude subscription).")
     else:
         st.caption("Claude searches for your buying signals (funding news, job boards, exec-hire announcements...) "
@@ -228,37 +232,43 @@ def discovery_panel() -> None:
     if total:
         st.caption(f"**Discovery hit rate:** {hits}/{total} researched leads reached Tier A or B.")
 
-    leads = db.list_leads(TARGET, "new")
+    leads = db.list_leads(TARGET, None if READONLY else "new")
     if not leads:
         if last:
             st.caption("No open leads. Run another search, or change your location or signals.")
         return
-    st.markdown(f"**{len(leads)} leads to review.** Tick the ones worth full research.")
     table = []
     for r in leads:
         l = json.loads(r["lead_json"])
-        table.append({"Research": False, "Company": l["company"], "Why now": l["why_now"],
+        table.append({"Research": False, "Status": r["status"], "Company": l["company"], "Why now": l["why_now"],
                       "Signals": ", ".join(_label(s) for s in l["signals"]),
                       "Strength": l["strength"],
                       "Newest": f"{l['newest_days']}d ago" if l.get("newest_days") is not None else "undated",
                       "Location": l.get("location") or "", "Source": l["evidence"][0]["source_url"]})
-    edited = st.data_editor(
+    if READONLY:
+        st.dataframe([{k: v for k, v in t.items() if k != "Research"} for t in table], hide_index=True,
+                     width="stretch", column_config={"Source": st.column_config.LinkColumn(display_text="open")})
+    else:
+        st.markdown(f"**{len(leads)} leads to review.** Tick the ones worth full research.")
+        table = [{k: v for k, v in t.items() if k != "Status"} for t in table]
+    edited = [] if READONLY else st.data_editor(
         table, hide_index=True, width="stretch", key=f"leads-{TARGET}-{leads[0]['id']}-{len(leads)}",
         disabled=["Company", "Why now", "Signals", "Strength", "Newest", "Location", "Source"],
         column_config={"Research": st.column_config.CheckboxColumn(width="small"),
                        "Source": st.column_config.LinkColumn(display_text="open"),
                        "Strength": st.column_config.NumberColumn(help="Sum of your weights for the distinct "
                                                                  "signals found, + recency")})
-    chosen = [r for r, e in zip(leads, edited) if e["Research"]]
-    c1, c2, _ = st.columns([2, 2, 3])
-    if c1.button(f"Research selected ({len(chosen)})", type="primary", disabled=not chosen):
-        done = run_research([r["company"] for r in chosen])
-        db.set_lead_status([r["id"] for r in chosen if r["company"] in done], "researched")
-        st.rerun()
-    if c2.button(f"Dismiss selected ({len(chosen)})", disabled=not chosen,
-                 help="Dismissed companies won't be suggested again"):
-        db.set_lead_status([r["id"] for r in chosen], "dismissed")
-        st.rerun()
+    if not READONLY:
+        chosen = [r for r, e in zip(leads, edited) if e["Research"]]
+        c1, c2, _ = st.columns([2, 2, 3])
+        if c1.button(f"Research selected ({len(chosen)})", type="primary", disabled=not chosen):
+            done = run_research([r["company"] for r in chosen])
+            db.set_lead_status([r["id"] for r in chosen if r["company"] in done], "researched")
+            st.rerun()
+        if c2.button(f"Dismiss selected ({len(chosen)})", disabled=not chosen,
+                     help="Dismissed companies won't be suggested again"):
+            db.set_lead_status([r["id"] for r in chosen], "dismissed")
+            st.rerun()
     with st.expander("Evidence for each lead"):
         for r in leads:
             l = json.loads(r["lead_json"])
@@ -273,6 +283,9 @@ def discovery_panel() -> None:
 if READONLY:
     st.info("This is a read-only demo: research is turned off. Browse the accounts below, or try "
             "different signals in the **Buying signals** tab.")
+    if db.last_discovery(TARGET):
+        with st.expander("🔎 Companies discovery found (example run)"):
+            discovery_panel()
 else:
     with st.container(border=True):
         st.markdown("#### 🔎 Find and research companies")
