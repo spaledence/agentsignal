@@ -20,7 +20,8 @@ from agentsignal.pipeline import research_and_save
 from agentsignal.research import available_backends, default_backend
 
 READONLY = os.environ.get("AGENTSIGNAL_READONLY") == "1" or db.USING_DEMO
-st.set_page_config(page_title="AgentSignal", layout="wide")
+st.set_page_config(page_title="AgentSignal", page_icon="📡", layout="wide",
+                   initial_sidebar_state="collapsed" if db.USING_DEMO else "auto")
 
 DEFAULT_PICKS = ["new_executive", "hiring_buyer_team", "job_post_mentions_problem", "recent_funding",
                  "public_pain", "layoffs_or_freeze"]
@@ -122,9 +123,28 @@ if TARGET is None:
     st.stop()
 cfg = load_config(TARGET)
 
-st.title("AgentSignal")
-st.caption(f"Finding companies with buying intent for **{cfg['company']['name']}**: {cfg['company']['one_liner']}  \n"
-           "Claude gathers sourced evidence; scores are computed deterministically from your signals.")
+st.title("📡 AgentSignal")
+st.markdown("##### Find companies that are ready to buy what you sell, and show the proof.")
+if db.USING_DEMO:
+    st.markdown(f"**Live example:** real results from running it for **{cfg['company']['name']}**, a startup. "
+                f":gray[{cfg['company']['one_liner']}]")
+    steps = st.columns(3)
+    for col, (title, text) in zip(steps, [
+        ("1 · Describe what you sell",
+         "Your product, your buyer, the company size you want, and the buying signals that matter: "
+         "a new security hire, a job post describing your problem, a funding round, an AI rollout."),
+        ("2 · Claude researches the web",
+         "It finds companies showing those signals, or checks a list you give it. Every claim needs a "
+         "link, a date and a quote, and every link is checked against what the searches actually returned."),
+        ("3 · Ranked accounts + outreach",
+         "Plain code, not the AI, turns the evidence into a 0-100 score from your signal weights. "
+         "Accounts with enough proof get a ready-to-use outreach plan."),
+    ]):
+        with col.container(border=True):
+            st.markdown(f"**{title}**")
+            st.caption(text)
+else:
+    st.caption(f"Finding buyers for **{cfg['company']['name']}**: {cfg['company']['one_liner']}")
 
 # ---------------- Your product ----------------
 with st.sidebar:
@@ -166,7 +186,11 @@ BACKEND_LABELS = {"claude_code": "Claude subscription (free)", "api": "Anthropic
 
 
 def _label(key: str) -> str:
-    return lib.LIBRARY[key]["label"] if key in lib.LIBRARY else key.replace("_", " ").capitalize()
+    if key in lib.LIBRARY:
+        return lib.LIBRARY[key]["label"]
+    words = key.replace("_", " ").capitalize().split()
+    return " ".join({"mcp": "MCP", "ai": "AI", "soc": "SOC", "abm": "ABM", "api": "API"}.get(w.lower(), w)
+                    for w in words)
 
 
 def run_research(todo: list[str], backend: str | None = None, deep: bool = False) -> list[str]:
@@ -281,11 +305,8 @@ def discovery_panel() -> None:
 
 # ---------------- Find / research companies (main page, top) ----------------
 if READONLY:
-    st.info("This is a read-only demo: research is turned off. Browse the accounts below, or try "
-            "different signals in the **Buying signals** tab.")
-    if db.last_discovery(TARGET):
-        with st.expander("🔎 Companies discovery found (example run)"):
-            discovery_panel()
+    st.caption("Read-only demo: research is switched off, but everything below is real output. "
+               "Try changing the weights in **Buying signals** to see the ranking change.")
 else:
     with st.container(border=True):
         st.markdown("#### 🔎 Find and research companies")
@@ -462,39 +483,82 @@ if not accounts:
     signals_editor(accounts)
     st.stop()
 
-tab_accounts, tab_detail, tab_signals, tab_metrics, tab_method = st.tabs(
-    ["Accounts", "Account detail", "Buying signals", "Run metrics", "Methodology"]
+# ---------------- Headline numbers + top accounts ----------------
+def _short(text: str, n: int) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "…"
+
+
+_discovered = {lib.slugify(r["company"]) for r in db.list_leads(TARGET, "researched")}
+tiers = [a["score"]["tier"] for a in accounts]
+ev_all = [e for a in accounts for e in a["evidence"]]
+api_costs = [a["stats"].get("est_api_cost_usd") or a["stats"]["cost_usd"] for a in accounts]
+m = st.columns(5)
+m[0].metric("Companies researched", len(accounts))
+m[1].metric("Tier A (strong fit)", tiers.count("A"))
+m[2].metric("Ready for outreach", sum(a["score"]["passes_quality_gate"] for a in accounts),
+            help="At least 2 sourced signals and Tier B or better")
+m[3].metric("Evidence links verified", f"{sum(e['verified'] for e in ev_all) / max(len(ev_all), 1):.0%}",
+            help="Share of cited links that appeared in the AI's own search results")
+m[4].metric("Cost per company", f"~${sum(api_costs) / max(len(api_costs), 1):.2f}",
+            help="API-equivalent cost. Run on a Claude subscription, it's $0 extra.")
+
+top = [a for a in accounts if a["score"]["passes_quality_gate"]][:3]
+if top:
+    st.markdown("#### Top accounts right now")
+    for col, a in zip(st.columns(len(top)), top):
+        rec, s = a["record"], a["score"]
+        plan = get_plan(a["row"]["id"])
+        best = max((e for e in a["evidence"] if e["verified"]),
+                   key=lambda e: s["breakdown"].get(e["signal"], 0), default=None)
+        with col.container(border=True):
+            st.markdown(f"### {rec['company']}")
+            st.markdown(f":blue-badge[Tier {s['tier']} · {s['score']}/100]"
+                        + (" :violet-badge[🔎 found by discovery]" if lib.slugify(rec["company"]) in _discovered else ""))
+            st.markdown(f"**Why now:** {_short(plan['why_now'] if plan else rec['summary'], 230)}")
+            if best:
+                st.markdown(f"> {_short(best['quote'], 170)}")
+                st.caption(f"{_label(best['signal'])} · {best.get('published_date') or 'undated'} · "
+                           f"[source]({best['source_url']})")
+            if plan:
+                em = plan["email_sequence"][0]
+                with st.expander(f"Draft email: {em['subject']}"):
+                    st.text(em["body"])
+    st.caption("Full evidence, the signal checklist and the complete outreach plan are in **Account detail**.")
+
+tab_accounts, tab_detail, *tab_leads, tab_signals, tab_metrics, tab_method = st.tabs(
+    ["All accounts", "Account detail"] + (["Discovered leads"] if READONLY and db.last_discovery(TARGET) else [])
+    + ["Buying signals", "Run metrics", "How it works"]
 )
 
 with tab_signals:
     signals_editor(accounts)
 
+if tab_leads:
+    with tab_leads[0]:
+        discovery_panel()
+
 # ---------------- Accounts ----------------
 with tab_accounts:
-    tiers = [a["score"]["tier"] for a in accounts]
-    c = st.columns(5)
-    c[0].metric("Accounts researched", len(accounts))
-    c[1].metric("Tier A", tiers.count("A"))
-    c[2].metric("Tier B", tiers.count("B"))
-    c[3].metric("Passed quality gate", sum(a["score"]["passes_quality_gate"] for a in accounts))
-    c[4].metric("Human-reviewed", sum(1 for a in accounts if a["row"]["human_tier"]))
-
     table = []
     for a in accounts:
         s, rec = a["score"], a["record"]
-        strongest = [k for k, v in s["breakdown"].items() if v > 0 and k != "recency"]
+        strongest = [k for k, v in sorted(s["breakdown"].items(), key=lambda kv: -kv[1]) if v > 0 and k != "recency"]
         table.append({
             "Company": rec["company"],
             "Score": s["score"],
             "Tier": s["tier"],
-            "Gate": "PASS" if s["passes_quality_gate"] else "-",
-            "Industry": rec.get("industry") or "",
-            "Signals": ", ".join(strongest),
-            "Persona": rec.get("primary_persona") or "",
-            "Newest signal": s.get("newest_signal_date") or "",
-            "Human tier": a["row"]["human_tier"] or "",
+            "Outreach": "✓ ready" if s["passes_quality_gate"] else "",
+            "Signals found": ", ".join(_label(k) for k in strongest),
+            "Industry": _short((rec.get("industry") or "").split("(")[0], 45),
+            "Newest evidence": s.get("newest_signal_date") or "",
         })
-    st.dataframe(table, hide_index=True, width="stretch")
+    st.dataframe(table, hide_index=True, width="stretch", height=min(38 * len(table) + 40, 600),
+                 column_config={
+                     "Score": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d"),
+                     "Tier": st.column_config.TextColumn(width="small"),
+                     "Signals found": st.column_config.TextColumn(width="large"),
+                 })
 
     csv_path = export_retargeting(TARGET)
     if csv_path:
@@ -543,7 +607,7 @@ with tab_detail:
                 status, note = ("✅ Found" if pts else "— not recorded (older run)"), ""
             if c and c["status"] == "found" and pts == 0:
                 note = f"{note} [scored 0: evidence unverified or older than the max age]"
-            check_rows.append({"Signal": k + (" (negative)" if k in cfg.get("negative_signals", {}) else ""),
+            check_rows.append({"Signal": _label(k) + (" (negative)" if k in cfg.get("negative_signals", {}) else ""),
                                "Result": status, "Points": pts, "What was checked": note})
         st.dataframe(check_rows, hide_index=True, width="stretch")
 
@@ -554,7 +618,7 @@ with tab_detail:
             badge = "✅ verified" if e["verified"] else "⚠️ unverified (URL not in search results; not scored)"
             neg = " (negative)" if e["signal"] in cfg.get("negative_signals", {}) else ""
             with st.container(border=True):
-                st.markdown(f"**{e['signal']}{neg}** · {e['source_type']} · {e.get('published_date') or 'undated'} · {badge}")
+                st.markdown(f"**{_label(e['signal'])}{neg}** · {e['source_type']} · {e.get('published_date') or 'undated'} · {badge}")
                 st.markdown(f"> {e['quote']}")
                 st.caption(e["claim"])
                 st.markdown(f"[{e['source_url']}]({e['source_url']})")
@@ -620,7 +684,7 @@ with tab_detail:
                         st.error(str(e))
         st.markdown("#### Score breakdown")
         st.dataframe(
-            [{"Signal": k, "Points": v} for k, v in s["breakdown"].items() if v],
+            [{"Signal": _label(k), "Points": v} for k, v in s["breakdown"].items() if v],
             hide_index=True, width="stretch",
         )
         st.caption(f"{s['sourced_signals']} sourced signals · quality gate "
@@ -686,6 +750,14 @@ with tab_metrics:
 # ---------------- Methodology ----------------
 with tab_method:
     st.markdown("""
+**What this demo shows**
+
+A growth or sales team usually works from cold lists. The signs that a company is ready to buy are public,
+but scattered: a job post that describes your exact problem, a new security leader, a funding round, an AI
+rollout. AgentSignal finds those signs, proves each one with a link, date and quote, and ranks companies by
+them. The example here is Mintive, which sells security controls for AI agents: it looks for companies putting
+AI agents into production with access to sensitive systems.
+
 **How an account is scored**
 1. Claude searches job posts, engineering blogs, GitHub, talks and news, and reads the best pages.
 2. Each piece of evidence must include a source URL, date and verbatim quote.
@@ -695,8 +767,8 @@ with tab_method:
 """)
     st.markdown("**Signal weights**")
     st.dataframe(
-        [{"Signal": k, "Points": v["weight"], "Why": v["why"]} for k, v in cfg["signals"].items()]
-        + [{"Signal": k, "Points": -v["penalty"], "Why": v["why"]}
+        [{"Signal": _label(k), "Points": v["weight"], "Why": v["why"]} for k, v in cfg["signals"].items()]
+        + [{"Signal": _label(k), "Points": -v["penalty"], "Why": v["why"]}
            for k, v in cfg.get("negative_signals", {}).items()],
         hide_index=True, width="stretch",
     )
