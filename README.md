@@ -1,5 +1,7 @@
 # AgentSignal
 
+**▶ Live demo: [agentsignal.streamlit.app](https://agentsignal.streamlit.app/)** (read-only: browse real research results, discovery leads and outreach plans, and try different buying signals to see the ranking change)
+
 **Find companies showing buying intent for what you sell, with proof.** Describe your product, pick the buying signals that matter (from a library of common B2B / SaaS signals, or your own), and point it at prospects. It researches each company on the public web, keeps only evidence it can verify, scores the fit deterministically, and drafts outreach only where the evidence supports it.
 
 Two worked examples ship in `examples/`, chosen to be as different as possible:
